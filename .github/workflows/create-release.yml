@@ -46,8 +46,11 @@ jobs:
               data = tomli.load(f)
           print(data['project']['version'])
           ")
-          if [[ ! "$SDK_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "❌ ERROR: SDK version must have exactly 4 digits (X.Y.Z.W format)"
+          # Same rule as the Version Check workflow: plain decimal numbers, no
+          # leading zero, at most 9 digits each.
+          NUM='(0|[1-9][0-9]{0,8})'
+          if [[ ! "$SDK_VERSION" =~ ^$NUM\.$NUM\.$NUM\.$NUM$ ]]; then
+            echo "❌ ERROR: SDK version must have exactly 4 digits (X.Y.Z.W format), no leading zeros"
             printf 'Got: %q\n' "$SDK_VERSION"
             exit 1
           fi

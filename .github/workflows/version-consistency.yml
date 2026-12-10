@@ -164,11 +164,14 @@ jobs:
               data = tomli.load(f)
           print(data['project']['version'])
           ")
-          # Later steps do arithmetic on the four parts, so accept digits only.
-          if [[ ! "$SDK_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          # Later steps do arithmetic on the four parts: plain decimal numbers only,
+          # no leading zero (bash would read it as octal) and at most 9 digits (so
+          # the comparison below can't overflow).
+          NUM='(0|[1-9][0-9]{0,8})'
+          if [[ ! "$SDK_VERSION" =~ ^$NUM\.$NUM\.$NUM\.$NUM$ ]]; then
             echo "❌ ERROR: SDK_VERSION must have exactly 4 digits (X.Y.Z.W format)"
             printf 'Got: %q\n' "$SDK_VERSION"
-            echo "Expected format: X.Y.Z.W (e.g., 2.0.3.0)"
+            echo "Expected format: X.Y.Z.W (e.g., 2.0.3.0), no leading zeros"
             exit 1
           fi
           echo "SDK_VERSION: $SDK_VERSION"
@@ -185,7 +188,7 @@ jobs:
             except:
               print('unknown')
             " 2>/dev/null || echo "unknown")
-            if [[ ! "$BASE_SDK_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            if [[ ! "$BASE_SDK_VERSION" =~ ^$NUM\.$NUM\.$NUM\.$NUM$ ]]; then
               BASE_SDK_VERSION="unknown"
             fi
             echo "BASE_SDK_VERSION: $BASE_SDK_VERSION"
@@ -356,7 +359,11 @@ jobs:
           git status --porcelain > /tmp/status_before.txt
 
           # Create checksums for all tracked files (filter out directories)
-          git ls-files -z | xargs -0 -I {} sh -c 'test -f "{}" && sha256sum "{}"' | sort > /tmp/checksums_before.txt
+          # File names come from the PR: pass each one as data, never as part of a
+          # shell command.
+          git ls-files -z | while IFS= read -r -d '' f; do
+            if [ -f "$f" ]; then sha256sum -- "$f"; fi
+          done | sort > /tmp/checksums_before.txt
 
       - name: Run API generation script
         run: |
@@ -376,7 +383,9 @@ jobs:
           # Store the state after running scripts
           git ls-files | sort > /tmp/files_after.txt
           git status --porcelain > /tmp/status_after.txt
-          git ls-files -z | xargs -0 -I {} sh -c 'test -f "{}" && sha256sum "{}"' | sort > /tmp/checksums_after.txt
+          git ls-files -z | while IFS= read -r -d '' f; do
+            if [ -f "$f" ]; then sha256sum -- "$f"; fi
+          done | sort > /tmp/checksums_after.txt
 
           echo "Checking for file changes..."
 
@@ -426,6 +435,8 @@ jobs:
       - name: Add PR comment about version changes
         uses: actions/github-script@v7
         if: github.event_name == 'pull_request' && always()
+        env:
+          JOB_STATUS: ${{ job.status }}
         with:
           script: |
             const { data: comments } = await github.rest.issues.listComments({
@@ -452,6 +463,9 @@ jobs:
             const specsTagChanged = env.SPECS_TAG_CHANGED === 'true';
             const sdkVersion = env.SDK_VERSION || '';
             const specsTag = env.SPECS_TAG || '';
+            // This step also runs after an earlier step failed; don't report a pass then.
+            const failed = env.JOB_STATUS !== 'success';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
 
             let message = '🤖 **SDK Version Check**\n\n';
 
@@ -465,6 +479,11 @@ jobs:
               message += `- Previous version: \`${sdkVersion}\`\n`;
               message += `- Reason: Specs tag changed to ${specsTag}, version updated to match\n`;
               message += `- Change committed automatically\n`;
+            } else if (failed) {
+              message += '❌ **Version check failed**\n\n';
+              message += `- See the failed step in the [workflow run](${runUrl})\n`;
+              if (sdkVersion) message += `- SDK version: \`${sdkVersion}\`\n`;
+              if (specsTag) message += `- Specs tag: \`${specsTag}\`\n`;
             } else if (versionModified) {
               message += '📝 **Manual version changes detected**\n\n';
               message += `✅ Version validation passed: \`${sdkVersion}\`\n`;
@@ -481,6 +500,10 @@ jobs:
               message += `- SDK version: \`${sdkVersion}\`\n`;
               message += `- Specs tag: \`${specsTag}\`\n`;
               message += '- All consistency checks passed\n';
+            }
+
+            if (failed && newVersion) {
+              message += `\n❌ A later step in this check failed: see the [workflow run](${runUrl})\n`;
             }
 
             await github.rest.issues.createComment({
