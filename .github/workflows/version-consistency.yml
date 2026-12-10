@@ -227,6 +227,11 @@ jobs:
 
           # Increment the last digit (build number)
           NEW_BUILD=$((BUILD + 1))
+          # Stay inside the 9-digit limit the version check enforces.
+          if [ "${#NEW_BUILD}" -gt 9 ]; then
+            echo "❌ ERROR: build number $BUILD cannot be bumped automatically; set the version by hand"
+            exit 1
+          fi
           NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}.${NEW_BUILD}"
 
           echo "Bumping version from $SDK_VERSION to $NEW_VERSION"
