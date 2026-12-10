@@ -6,9 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- Custom leverage (RET-299), regenerated from the specs `3.7.18` review head
+- Custom leverage (RET-299), regenerated from the specs `3.7.21` review head
   (Reya-Labs/reya-api-specs#135), which includes the released specs `3.7.17`
-  and its `MODIFY_ALREADY_HELD_ERROR`. `ReyaTradingClient.update_leverage(symbol,
+  to `3.7.20`. `ReyaTradingClient.update_leverage(symbol,
   leverage)` sets an account's leverage on one perp market through
   `POST /v2/updateLeverage`: it fetches the market's current definition, converts
   the whole-number leverage into the signed `customRisk`
@@ -36,7 +36,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   returned while an earlier modification of the same order is still delayed
   before it reaches the book, with that release's self-trade-prevention wording
   (the resting order is cancelled, not the incoming one) in the generated
-  docstrings; and WebSocket models
+  docstrings; `3.7.18`'s optional `PerpExecution.markPrice`; `3.7.19`'s optional
+  `postOnlyMode` (`REJECT` or `SLIDE`) on create and modify order requests and on
+  `Order` (REST and order-entry WebSocket), with the matching
+  `POST_ONLY_WOULD_CROSS_ERROR` wording; `3.7.20`'s `PositionRisk` wording (the
+  liquidation price moves collateral that tracks the market with the mark); and
+  WebSocket models
   for account summaries, position risk, candles, wallet fills and disconnect
   notices. Those WebSocket models accept `null` in the fields the specs mark
   `nullable: true` (`AccountSummary.initialMarginRatio`,
@@ -48,6 +53,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (reya-off-chain-monorepo#3578) is live on every environment the SDK targets,
   because `MarketDefinition.im_multiplier` and `PositionRisk.leverage` /
   `initial_margin_requirement` are required and `start()` fails against an older API.
+  `CreateOrderResponse` and `ModifyOrderResponse` also require `limit_px` (specs
+  `3.7.19`), which that API returns.
 - Strategy examples in `examples/strategies/`: `mark_feed.py`, a reconnecting,
   staleness-aware mark-price feed on the market-summary channel (a mark older than
   10 s counts as stale), and `price_cross_entry.py`, which enters once with an IOC

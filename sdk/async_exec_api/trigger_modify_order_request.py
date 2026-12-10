@@ -22,6 +22,7 @@ class TriggerModifyOrderRequest(BaseModel):
   order_type: TriggerOrderType = Field(alias='''orderType''')
   reduce_only: Optional[Any] = Field(description='''Must be omitted for TP/SL, including false. The signed value is reconstructed as false.''', default=None, alias='''reduceOnly''')
   post_only: Optional[Any] = Field(description='''Must be omitted for TP/SL, including false. The signed value is reconstructed as false.''', default=None, alias='''postOnly''')
+  post_only_mode: Optional[Any] = Field(description='''Must be omitted for TP/SL: `postOnlyMode` requires `postOnly: true`.''', default=None, alias='''postOnlyMode''')
   additional_properties: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
   @model_serializer(mode='wrap')
@@ -42,13 +43,13 @@ class TriggerModifyOrderRequest(BaseModel):
     if not isinstance(data, dict):
       data = data.model_dump()
     json_properties = list(data.keys())
-    known_object_properties = ['order_id', 'client_order_id', 'symbol', 'account_id', 'exchange_id', 'is_buy', 'time_in_force', 'trigger_px', 'limit_px', 'qty', 'expires_after', 'signature', 'nonce', 'signer_wallet', 'deadline', 'order_type', 'reduce_only', 'post_only', 'additional_properties']
+    known_object_properties = ['order_id', 'client_order_id', 'symbol', 'account_id', 'exchange_id', 'is_buy', 'time_in_force', 'trigger_px', 'limit_px', 'qty', 'expires_after', 'signature', 'nonce', 'signer_wallet', 'deadline', 'order_type', 'reduce_only', 'post_only', 'post_only_mode', 'additional_properties']
     unknown_object_properties = [element for element in json_properties if element not in known_object_properties]
     # Ignore attempts that validate regular models, only when unknown input is used we add unwrap extensions
     if len(unknown_object_properties) == 0: 
       return data
   
-    known_json_properties = ['orderId', 'clientOrderId', 'symbol', 'accountId', 'exchangeId', 'isBuy', 'timeInForce', 'triggerPx', 'limitPx', 'qty', 'expiresAfter', 'signature', 'nonce', 'signerWallet', 'deadline', 'orderType', 'reduceOnly', 'postOnly', 'additionalProperties']
+    known_json_properties = ['orderId', 'clientOrderId', 'symbol', 'accountId', 'exchangeId', 'isBuy', 'timeInForce', 'triggerPx', 'limitPx', 'qty', 'expiresAfter', 'signature', 'nonce', 'signerWallet', 'deadline', 'orderType', 'reduceOnly', 'postOnly', 'postOnlyMode', 'additionalProperties']
     additional_properties = data.get('additional_properties', {})
     for obj_key in unknown_object_properties:
       if not known_json_properties.__contains__(obj_key):
@@ -57,7 +58,7 @@ class TriggerModifyOrderRequest(BaseModel):
     return data
 
 
-  @field_validator('reduce_only', 'post_only', mode='before')
+  @field_validator('reduce_only', 'post_only', 'post_only_mode', mode='before')
   @classmethod
   def reject_forbidden_fields(cls, value):
-    raise ValueError('These fields must be omitted: reduceOnly, postOnly')
+    raise ValueError('These fields must be omitted: reduceOnly, postOnly, postOnlyMode')

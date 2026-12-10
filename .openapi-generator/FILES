@@ -26,6 +26,7 @@ sdk/open_api/models/candle_history_data.py
 sdk/open_api/models/create_order_request.py
 sdk/open_api/models/create_order_request1.py
 sdk/open_api/models/create_order_request1_any_of.py
+sdk/open_api/models/create_order_request1_any_of1_not.py
 sdk/open_api/models/create_order_response.py
 sdk/open_api/models/cursor_pagination_meta.py
 sdk/open_api/models/depth.py
@@ -101,6 +102,7 @@ sdk/open_api/models/perp_execution.py
 sdk/open_api/models/perp_execution_list.py
 sdk/open_api/models/position.py
 sdk/open_api/models/position_risk.py
+sdk/open_api/models/post_only_mode.py
 sdk/open_api/models/request_error.py
 sdk/open_api/models/request_error_code.py
 sdk/open_api/models/server_error.py

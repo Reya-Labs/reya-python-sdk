@@ -785,6 +785,7 @@ def test_rest_create_order_response_parses_cancel_reason_and_fill_range() -> Non
             "execQty": "0",
             "cumQty": "0",
             "orderId": "490346525705109504",
+            "limitPx": "2500",
             "clientOrderId": "42",
             "cancelReason": "SELF_TRADE_PREVENTION",
             "cancelReasonMessage": "self-trade prevention cancelled taker",
@@ -814,6 +815,7 @@ def test_rest_modify_order_response_parses_cancel_reason_and_fill_range() -> Non
             "execQty": "0.25",
             "cumQty": "1.25",
             "orderId": "490346525705109504",
+            "limitPx": "2500",
             "clientOrderId": "42",
             "cancelReason": "SELF_TRADE_PREVENTION",
             "cancelReasonMessage": "self-trade prevention cancelled taker",
@@ -837,6 +839,7 @@ def test_rest_modify_order_response_omits_exec_qty_when_absent() -> None:
             "status": "OPEN",
             "cumQty": "0",
             "orderId": "490346525705109504",
+            "limitPx": "2500",
             "clientOrderId": "42",
         }
     )
@@ -853,6 +856,7 @@ def test_ws_exec_create_order_response_parses_cancel_reason_and_fill_range() -> 
             "execQty": "0",
             "cumQty": "0",
             "orderId": "490346525705109504",
+            "limitPx": "2500",
             "clientOrderId": "42",
             "cancelReason": "IOC_REMAINDER",
             "cancelReasonMessage": "IOC remainder cancelled",
@@ -880,6 +884,7 @@ def test_ws_exec_modify_order_response_parses_cancel_reason_and_fill_range() -> 
             "execQty": "0.25",
             "cumQty": "1.25",
             "orderId": "490346525705109504",
+            "limitPx": "2500",
             "clientOrderId": "42",
             "cancelReason": "SELF_TRADE_PREVENTION",
             "cancelReasonMessage": "self-trade prevention cancelled taker",
@@ -901,6 +906,7 @@ def test_ws_exec_modify_order_response_omits_exec_qty_when_absent() -> None:
             "status": "OPEN",
             "cumQty": "0",
             "orderId": "490346525705109504",
+            "limitPx": "2500",
             "clientOrderId": "42",
         }
     )
