@@ -6,18 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- Custom leverage (RET-299), regenerated from the specs `3.7.21` review head
-  (Reya-Labs/reya-api-specs#135), which includes the released specs `3.7.17`
-  to `3.7.20`. `ReyaTradingClient.update_leverage(symbol,
+- Custom leverage (RET-299), regenerated from the released specs `3.7.21`
+  (Reya-Labs/reya-api-specs#135), which include the releases `3.7.17` to
+  `3.7.20`. `ReyaTradingClient.update_leverage(symbol,
   leverage)` sets an account's leverage on one perp market through
   `POST /v2/updateLeverage`: it fetches the market's current definition, converts
   the whole-number leverage into the signed `customRisk`
   (`ceil(10**54 / (imMultiplierE18**2 * leverage**2))`, integers only; `0` at
   `maxLeverage`, the reset), signs EIP-712 `SetAccountMarketCustomRisk` over the
-  orders-gateway domain, and returns `UpdateLeverageResponse` with the mined
-  `txHash`. The struct carries no nonce: a signed update is valid until its
-  deadline (at most 300 s ahead, enforced on chain), and the API accepts each
-  signed payload once, rejecting a resubmission with
+  orders-gateway domain, and returns `UpdateLeverageResponse` once the update
+  has taken effect, with its `txHash`. The struct carries no nonce: a signed
+  update is valid until its deadline (at most 300 s ahead) and is applied at
+  most once; resending an accepted one returns
   `LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR`. The conversion lives in
   `sdk.reya_rest_api.auth.custom_leverage` and the signer is
   `SignatureGenerator.sign_set_account_market_custom_risk`.

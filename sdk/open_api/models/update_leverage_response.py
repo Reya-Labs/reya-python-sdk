@@ -30,7 +30,7 @@ class UpdateLeverageResponse(BaseModel):
     account_id: Annotated[int, Field(strict=True, ge=0)] = Field(alias="accountId")
     symbol: Annotated[str, Field(strict=True)] = Field(description="Trading symbol (e.g., BTCRUSDPERP, WETHRUSD)")
     leverage: Annotated[int, Field(strict=True, ge=0)]
-    tx_hash: Annotated[str, Field(strict=True)] = Field(description="Hash of the mined transaction that applied the update.", alias="txHash")
+    tx_hash: Annotated[str, Field(strict=True)] = Field(description="Hash of the transaction that applied the update.", alias="txHash")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["accountId", "symbol", "leverage", "txHash"]
 

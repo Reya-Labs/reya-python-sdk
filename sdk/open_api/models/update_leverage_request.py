@@ -25,13 +25,13 @@ from typing_extensions import Self
 
 class UpdateLeverageRequest(BaseModel):
     """
-    Set an account's leverage on one perpetual market using a signed request. See POST /v2/updateLeverage for the signed value, the signature and execution.
+    Signed request to set an account's leverage on one perpetual market. See POST /v2/updateLeverage.
     """ # noqa: E501
     account_id: Annotated[int, Field(strict=True, ge=0)] = Field(alias="accountId")
     symbol: Annotated[str, Field(strict=True)] = Field(description="Trading symbol (e.g., BTCRUSDPERP, WETHRUSD)")
-    leverage: Annotated[int, Field(strict=True, ge=1)] = Field(description="Whole-number leverage from 1 to the market's `maxLeverage`. `maxLeverage` resets the account to the market's default. Other values return INPUT_VALIDATION_ERROR.")
+    leverage: Annotated[int, Field(strict=True, ge=1)] = Field(description="Whole-number leverage from 1 to the market's `maxLeverage`. `maxLeverage` removes the setting.")
     deadline: Annotated[int, Field(strict=True, ge=0)]
-    signature: StrictStr = Field(description="EIP-712 signature over `SetAccountMarketCustomRisk(uint256 verifyingChainId,uint128 accountId,uint128 marketId,int64 customRisk,uint256 deadline)`, with the value of `customRisk` computed from `leverage` as described in POST /v2/updateLeverage.")
+    signature: StrictStr = Field(description="EIP-712 signature over `SetAccountMarketCustomRisk(uint256 verifyingChainId,uint128 accountId,uint128 marketId,int64 customRisk,uint256 deadline)`, with `customRisk` computed from `leverage` as POST /v2/updateLeverage describes.")
     signer_wallet: Annotated[str, Field(strict=True)] = Field(alias="signerWallet")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["accountId", "symbol", "leverage", "deadline", "signature", "signerWallet"]

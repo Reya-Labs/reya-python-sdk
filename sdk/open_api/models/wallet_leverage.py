@@ -29,7 +29,7 @@ class WalletLeverage(BaseModel):
     """ # noqa: E501
     account_id: Annotated[int, Field(strict=True, ge=0)] = Field(description="Perpetual margin account ID.", alias="accountId")
     symbol: Annotated[str, Field(strict=True)] = Field(description="Trading symbol (e.g., BTCRUSDPERP, WETHRUSD)")
-    leverage: Annotated[int, Field(strict=True, ge=0)] = Field(description="Leverage the account's initial margin uses on this market: its setting, capped at the market's current maxLeverage. The stored value is read back at the market's current imMultiplier, so after governance changes the multiplier this can differ from the leverage that was set.")
+    leverage: Annotated[int, Field(strict=True, ge=0)] = Field(description="The account's leverage setting on this market, capped at the market's current maxLeverage.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["accountId", "symbol", "leverage"]
 
