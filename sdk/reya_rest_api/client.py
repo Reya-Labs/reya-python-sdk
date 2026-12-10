@@ -1101,10 +1101,9 @@ class ReyaTradingClient:
         """Set an account's leverage on one perp market (POST /v2/updateLeverage).
 
         ``leverage`` is a whole number from 1 to the market's ``maxLeverage``;
-        ``maxLeverage`` resets the account to the market's default. The setting
-        raises only that market's initial margin requirement for the account;
-        the liquidation margin requirement and liquidation price do not change.
-        Read settings back with :meth:`get_leverages`.
+        ``maxLeverage`` removes the setting. Leverage sets only the account's
+        initial margin requirement on that market. Read settings back with
+        :meth:`get_leverages`.
 
         The market definition is fetched on every call, not taken from the
         ``start()`` cache: the signature covers a risk value derived from the
@@ -1117,40 +1116,32 @@ class ReyaTradingClient:
         to now + 60 s and may be at most 300 s ahead.
 
         The signed payload carries no nonce and does not touch the order-nonce
-        counter. It is valid until its ``deadline``, which is enforced on chain,
-        and the API accepts each signed payload once: a second submission, by
-        anyone and even after the first was rejected on chain, returns
+        counter. It is valid until its ``deadline``, and a signed update is
+        applied at most once: resending one that was already accepted returns
         ``LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR``. Signing is deterministic,
         so two calls for the same account, market and leverage within the same
-        second sign the same payload and the second is rejected that way; pass a
-        later ``deadline`` to send the same update again.
+        second sign the same payload; pass a later ``deadline`` to send the same
+        update again.
 
-        The API responds once the update is mined, with its ``txHash``.
-        Rejections raise ``sdk.open_api.exceptions.BadRequestException`` whose
-        ``data`` is a ``RequestError``; branch on ``data.error``
-        (``RequestErrorCode``), in particular:
+        The API responds once the update has taken effect (allow up to 60 s),
+        with its ``txHash``. Rejections raise
+        ``sdk.open_api.exceptions.BadRequestException`` whose ``data`` is a
+        ``RequestError``; branch on ``data.error`` (``RequestErrorCode``), in
+        particular:
 
-        - ``LEVERAGE_UPDATE_IN_PROGRESS_ERROR``: another update for the account
-          is pending (one at a time per account), or one whose outcome is
-          unknown can still be applied (until its ``deadline``, plus a minute).
-          This request was not submitted and can be retried unchanged (call
-          again with the same ``deadline``) once the other settles.
-        - ``SERVICE_UNAVAILABLE_ERROR``: not submitted. Retry unchanged after
-          backing off; unlike an order, there is no nonce to refresh.
-        - ``LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR``: this signed payload was
-          submitted before or, on an unchanged retry, could not be released for
-          reuse. Check :meth:`get_leverages`; sign a new one (a new
-          ``deadline``) to change leverage again.
-        - ``ORDER_OUTCOME_UNKNOWN_ERROR``: the update was submitted and may still
-          apply. Check :meth:`get_leverages` before signing another; until its
-          ``deadline`` has passed (plus a minute), further updates for the
-          account return ``LEVERAGE_UPDATE_IN_PROGRESS_ERROR``.
-        - ``ACCOUNT_BELOW_INITIAL_MARGIN_ERROR``: the update lowers leverage on a
-          market the account has traded, and the account would not meet the
-          raised initial margin requirement; nothing changed. Raising leverage,
-          a reset, or a market never traded is not margin-checked.
-        - ``LEVERAGE_NOT_ALLOWED_ERROR``: the account or market cannot take a
-          setting. Retrying unchanged does not help.
+        - ``LEVERAGE_UPDATE_IN_PROGRESS_ERROR``: another leverage update for the
+          account is still being applied. Retry the same signed update (call
+          again with the same ``deadline``).
+        - ``LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR``: this signed update was
+          already accepted. Check :meth:`get_leverages` for the result.
+        - ``SERVICE_UNAVAILABLE_ERROR``: retry after backing off; unlike an
+          order, there is no nonce to refresh.
+        - ``ORDER_OUTCOME_UNKNOWN_ERROR``: the update may have been applied.
+          Check :meth:`get_leverages` before signing another.
+        - ``ACCOUNT_BELOW_INITIAL_MARGIN_ERROR``: lowering leverage would take
+          the account below its initial margin requirement; refused.
+        - ``LEVERAGE_NOT_ALLOWED_ERROR``: the account or market cannot take
+          this leverage setting.
         - ``UPDATE_LEVERAGE_OTHER_ERROR``: rejected for another reason.
         """
         market = await self._fetch_perp_market_definition(symbol)
