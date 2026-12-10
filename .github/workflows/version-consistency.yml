@@ -36,6 +36,13 @@ jobs:
           npm install -g @openapitools/openapi-generator-cli @asyncapi/cli @asyncapi/modelina-cli
           pip install tomli
 
+      # Everything this job reads from the PR is untrusted: the specs tag (the PR
+      # chooses the submodule), the version in pyproject.toml and the branch name.
+      # The tag and the version are checked against a strict pattern where they are
+      # read, before they go into $GITHUB_ENV. Every later script takes them, and
+      # github.* values such as the branch name, from the environment, never as
+      # ${{ }} pasted into the script, so a crafted value can't run as shell or
+      # JavaScript.
       - name: Check specs submodule points to a tag
         run: |
           cd specs
@@ -53,15 +60,23 @@ jobs:
 
           # Get the first tag (in case there are multiple)
           SPECS_TAG=$(echo "$TAGS" | head -n1)
+          # Review tags such as 3.6.3-rwa-launch.3 share the stable version prefix.
+          if [[ ! "$SPECS_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "❌ ERROR: unsupported specs tag (expected MAJOR.MINOR.PATCH, optional -suffix)."
+            printf 'Got: %q\n' "$SPECS_TAG"
+            exit 1
+          fi
           echo "Specs is pointing to tag: $SPECS_TAG"
           echo "SPECS_TAG=$SPECS_TAG" >> $GITHUB_ENV
 
       - name: Check if PR and detect specs tag changes
         if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           # Get base branch specs submodule commit
-          git fetch origin ${{ github.base_ref }}
-          BASE_SHA=$(git merge-base HEAD origin/${{ github.base_ref }})
+          git fetch origin "$BASE_REF"
+          BASE_SHA=$(git merge-base HEAD "origin/${BASE_REF}")
 
           # Get the specs submodule commit hash from base branch
           echo "DEBUG: BASE_SHA = $BASE_SHA"
@@ -106,9 +121,11 @@ jobs:
 
       - name: Check if version was manually modified in PR
         if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           # Check if pyproject.toml version line was modified in this PR
-          BASE_SHA=$(git merge-base HEAD origin/${{ github.base_ref }})
+          BASE_SHA=$(git merge-base HEAD "origin/${BASE_REF}")
 
           if git diff $BASE_SHA HEAD -- pyproject.toml | grep -q '^\+.*version = '; then
             echo "Version change detected in pyproject.toml"
@@ -137,6 +154,8 @@ jobs:
           fi
 
       - name: Extract version components
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           # Extract version from pyproject.toml (this is the source of truth)
           SDK_VERSION=$(python -c "
@@ -145,12 +164,19 @@ jobs:
               data = tomli.load(f)
           print(data['project']['version'])
           ")
+          # Later steps do arithmetic on the four parts, so accept digits only.
+          if [[ ! "$SDK_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "❌ ERROR: SDK_VERSION must have exactly 4 digits (X.Y.Z.W format)"
+            printf 'Got: %q\n' "$SDK_VERSION"
+            echo "Expected format: X.Y.Z.W (e.g., 2.0.3.0)"
+            exit 1
+          fi
           echo "SDK_VERSION: $SDK_VERSION"
           echo "SDK_VERSION=$SDK_VERSION" >> $GITHUB_ENV
 
           # If this is a PR, get the base version for comparison
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE_SHA=$(git merge-base HEAD origin/${{ github.base_ref }})
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            BASE_SHA=$(git merge-base HEAD "origin/${BASE_REF}")
             BASE_SDK_VERSION=$(git show $BASE_SHA:pyproject.toml | python -c "
             import sys, tomli
             try:
@@ -159,13 +185,16 @@ jobs:
             except:
               print('unknown')
             " 2>/dev/null || echo "unknown")
+            if [[ ! "$BASE_SDK_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              BASE_SDK_VERSION="unknown"
+            fi
             echo "BASE_SDK_VERSION: $BASE_SDK_VERSION"
             echo "BASE_SDK_VERSION=$BASE_SDK_VERSION" >> $GITHUB_ENV
           fi
 
-          # Extract first 3 components from specs tag (remove 'v' prefix if present)
-          # Review tags such as 3.6.3-rwa-launch.3 share the stable version prefix.
-          # Validate the whole spelling before stripping the prerelease suffix.
+          # Extract first 3 components from specs tag (remove 'v' prefix if present).
+          # The whole spelling was validated when the tag was read; match it again
+          # to strip the prerelease suffix.
           if [[ ! "$SPECS_TAG" =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "Unsupported specs tag: $SPECS_TAG"
             exit 1
@@ -223,15 +252,17 @@ jobs:
 
       - name: Commit version bump
         if: github.event_name == 'pull_request' && env.NEW_VERSION != ''
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: |
-          git config --local user.email "${{ env.CI_COMMIT_EMAIL }}"
-          git config --local user.name "${{ env.CI_COMMIT_AUTHOR }}"
+          git config --local user.email "$CI_COMMIT_EMAIL"
+          git config --local user.name "$CI_COMMIT_AUTHOR"
           git add pyproject.toml
           if git diff --cached --quiet; then
             echo "✅ Version already at $NEW_VERSION, nothing to commit"
           else
             git commit -m "chore: bump SDK version to $NEW_VERSION"
-            git push origin HEAD:${{ github.head_ref }}
+            git push origin "HEAD:refs/heads/${HEAD_REF}"
             echo "✅ Committed and pushed version bump to $NEW_VERSION"
           fi
 
@@ -414,11 +445,13 @@ jobs:
               }
             }
 
-            const newVersion = '${{ env.NEW_VERSION }}';
-            const versionModified = '${{ env.VERSION_MANUALLY_MODIFIED }}' === 'true';
-            const specsTagChanged = '${{ env.SPECS_TAG_CHANGED }}' === 'true';
-            const sdkVersion = '${{ env.SDK_VERSION }}';
-            const specsTag = '${{ env.SPECS_TAG }}';
+            // Values set through $GITHUB_ENV by the steps above.
+            const env = process.env;
+            const newVersion = env.NEW_VERSION || '';
+            const versionModified = env.VERSION_MANUALLY_MODIFIED === 'true';
+            const specsTagChanged = env.SPECS_TAG_CHANGED === 'true';
+            const sdkVersion = env.SDK_VERSION || '';
+            const specsTag = env.SPECS_TAG || '';
 
             let message = '🤖 **SDK Version Check**\n\n';
 
@@ -475,7 +508,7 @@ jobs:
           echo "✅ First 3 digits match specs version: $SPECS_VERSION_PREFIX"
           echo "✅ Generation scripts produced no changes"
 
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             if [ -n "$NEW_VERSION" ]; then
               echo "🚀 Version automatically bumped and committed"
             elif [ "$VERSION_MANUALLY_MODIFIED" = "true" ]; then
