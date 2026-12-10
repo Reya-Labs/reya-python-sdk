@@ -61,8 +61,11 @@ jobs:
           # Get the first tag (in case there are multiple)
           SPECS_TAG=$(echo "$TAGS" | head -n1)
           # Review tags such as 3.6.3-rwa-launch.3 share the stable version prefix.
-          if [[ ! "$SPECS_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "❌ ERROR: unsupported specs tag (expected MAJOR.MINOR.PATCH, optional -suffix)."
+          # The three numbers become the SDK version, so they follow the same rule
+          # as it does below: plain decimal, no leading zero, at most 9 digits.
+          NUM='(0|[1-9][0-9]{0,8})'
+          if [[ ! "$SPECS_TAG" =~ ^v?$NUM\.$NUM\.$NUM(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "❌ ERROR: unsupported specs tag (expected MAJOR.MINOR.PATCH, no leading zeros, optional -suffix)."
             printf 'Got: %q\n' "$SPECS_TAG"
             exit 1
           fi
@@ -469,7 +472,13 @@ jobs:
 
             let message = '🤖 **SDK Version Check**\n\n';
 
-            if (newVersion && !specsTagChanged) {
+            if (failed) {
+              message += '❌ **Version check failed**\n\n';
+              message += `- See the failed step in the [workflow run](${runUrl})\n`;
+              if (newVersion) message += `- An automatic bump to \`${newVersion}\` was started before the failure\n`;
+              if (sdkVersion) message += `- SDK version: \`${sdkVersion}\`\n`;
+              if (specsTag) message += `- Specs tag: \`${specsTag}\`\n`;
+            } else if (newVersion && !specsTagChanged) {
               message += `✅ **Version automatically bumped to \`${newVersion}\`**\n`;
               message += `- Previous version: \`${sdkVersion}\`\n`;
               message += `- Reason: Specs tag unchanged (${specsTag}), no manual version changes\n`;
@@ -479,11 +488,6 @@ jobs:
               message += `- Previous version: \`${sdkVersion}\`\n`;
               message += `- Reason: Specs tag changed to ${specsTag}, version updated to match\n`;
               message += `- Change committed automatically\n`;
-            } else if (failed) {
-              message += '❌ **Version check failed**\n\n';
-              message += `- See the failed step in the [workflow run](${runUrl})\n`;
-              if (sdkVersion) message += `- SDK version: \`${sdkVersion}\`\n`;
-              if (specsTag) message += `- Specs tag: \`${specsTag}\`\n`;
             } else if (versionModified) {
               message += '📝 **Manual version changes detected**\n\n';
               message += `✅ Version validation passed: \`${sdkVersion}\`\n`;
@@ -500,10 +504,6 @@ jobs:
               message += `- SDK version: \`${sdkVersion}\`\n`;
               message += `- Specs tag: \`${specsTag}\`\n`;
               message += '- All consistency checks passed\n';
-            }
-
-            if (failed && newVersion) {
-              message += `\n❌ A later step in this check failed: see the [workflow run](${runUrl})\n`;
             }
 
             await github.rest.issues.createComment({
