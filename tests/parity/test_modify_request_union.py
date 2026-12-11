@@ -55,7 +55,7 @@ async def test_real_client_senders_preserve_union_payload(order_type: str) -> No
     ws = ReyaWsExecClient(rest_client=client, ws_url="ws://localhost")
     # Capture serialization without opening a connection.
     with patch.object(ws, "_send_and_await", new_callable=AsyncMock) as sender:
-        sender.return_value = {"status": "OPEN", "orderId": "123"}
+        sender.return_value = {"status": "OPEN", "orderId": "123", "limitPx": "2500"}
         await ws.modify_order(params)
         operation, request = sender.call_args.args
     assert operation == "modifyOrder"
