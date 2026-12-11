@@ -29,7 +29,7 @@ class UpdateLeverageResponse(BaseModel):
     """ # noqa: E501
     account_id: Annotated[int, Field(strict=True, ge=0)] = Field(alias="accountId")
     symbol: Annotated[str, Field(strict=True)] = Field(description="Trading symbol (e.g., BTCRUSDPERP, WETHRUSD)")
-    leverage: Annotated[str, Field(strict=True)]
+    leverage: Annotated[str, Field(strict=True)] = Field(description="Leverage as a decimal string: at least 1, with at most two decimal places.")
     tx_hash: Annotated[str, Field(strict=True)] = Field(description="Hash of the transaction that applied the update.", alias="txHash")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["accountId", "symbol", "leverage", "txHash"]
@@ -44,8 +44,8 @@ class UpdateLeverageResponse(BaseModel):
     @field_validator('leverage')
     def leverage_validate_regular_expression(cls, value):
         """Validates the regular expression"""
-        if not re.match(r"^\d+(\.\d+)?([eE][+-]?\d+)?$", value):
-            raise ValueError(r"must validate the regular expression /^\d+(\.\d+)?([eE][+-]?\d+)?$/")
+        if not re.match(r"^[1-9]\d*(\.\d{1,2})?$", value):
+            raise ValueError(r"must validate the regular expression /^[1-9]\d*(\.\d{1,2})?$/")
         return value
 
     @field_validator('tx_hash')

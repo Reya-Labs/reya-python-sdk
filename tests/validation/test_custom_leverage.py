@@ -221,7 +221,7 @@ def test_conversion_rejects_a_non_positive_or_malformed_leverage(leverage: Any) 
         custom_risk_from_leverage(leverage, M_1_3)
 
 
-@pytest.mark.parametrize("leverage", [MAX_LEVERAGE, "25", "25.0", "25.00", "025", Decimal("25"), Decimal("25.000")])
+@pytest.mark.parametrize("leverage", [MAX_LEVERAGE, "25", "25.0", "25.00", Decimal("25"), Decimal("25.000")])
 def test_leverage_at_the_maximum_signs_the_reset(leverage: Any) -> None:
     assert custom_risk_for_leverage_setting(leverage, M_1_3, MAX_LEVERAGE) == RESET_CUSTOM_RISK == 0
 
@@ -238,13 +238,20 @@ def test_leverage_below_the_maximum_signs_the_conversion() -> None:
     [
         ("5.345", "at most two decimal places"),
         (Decimal("5.345"), "at most two decimal places"),
-        ("0.99", "from 1 to the market's maxLeverage 25"),
-        (0, "from 1 to the market's maxLeverage 25"),
+        ("0.99", "at least 1"),
+        ("0.5", "at least 1"),
+        ("0", "at least 1"),
+        ("0.00", "at least 1"),
+        (0, "at least 1"),
+        (-1, "at least 1"),
+        (Decimal("0.5"), "at least 1"),
+        (Decimal("-1"), "at least 1"),
+        ("05.3", "leading zeros"),
+        ("010", "leading zeros"),
+        ("00", "leading zeros"),
         ("25.01", "from 1 to the market's maxLeverage 25"),
         (26, "from 1 to the market's maxLeverage 25"),
         (Decimal("25.01"), "from 1 to the market's maxLeverage 25"),
-        (-1, "from 1 to the market's maxLeverage 25"),
-        (Decimal("-1"), "from 1 to the market's maxLeverage 25"),
         ("-1", "plain decimal string"),
         ("+5", "plain decimal string"),
         ("1e1", "plain decimal string"),
@@ -281,8 +288,9 @@ def test_setting_rejects_a_max_leverage_that_is_not_a_positive_whole_number(max_
     [
         (10, 1000, "10"),
         ("10", 1000, "10"),
-        ("010", 1000, "10"),
         ("10.00", 1000, "10"),
+        ("1", 100, "1"),
+        ("1.00", 100, "1"),
         ("5.3", 530, "5.3"),
         ("5.30", 530, "5.3"),
         ("5.34", 534, "5.34"),
@@ -301,6 +309,42 @@ def test_leverage_parses_to_hundredths_and_formats_canonically(leverage: Any, hu
     assert parse_leverage(leverage) == hundredths
     assert format_leverage(hundredths) == wire
     assert canonical_leverage(leverage) == wire
+
+
+@pytest.mark.parametrize("hundredths", [0, 99, -100, True, 100.0])
+def test_format_refuses_what_is_not_a_leverage(hundredths: Any) -> None:
+    with pytest.raises(ValueError):
+        format_leverage(hundredths)
+
+
+@pytest.mark.parametrize(
+    "spelling",
+    [
+        "1", "1.0", "1.00", "1.01", "5.3", "5.34", "10", "10.5", "25", "100", "99.99", "1000000",
+        "0", "0.5", "0.99", "0.00", "00", "05.3", "010", "5.345", "1.000", "1e1", "-1", "+1", " 5", "5.", ".5", "",
+    ],
+)  # fmt: skip
+def test_string_leverage_is_accepted_exactly_when_the_spec_pattern_accepts_it(spelling: str) -> None:
+    # The generated request model carries the shared `Leverage` schema's pattern,
+    # ^[1-9]\d*(\.\d{1,2})?$: the SDK's parser agrees with it on every spelling.
+    fields: dict[str, Any] = {
+        "accountId": ACCOUNT_ID,
+        "symbol": SYMBOL,
+        "deadline": PINNED_DEADLINE,
+        "signature": "0x" + "11" * 65,
+        "signerWallet": SIGNER_ADDRESS,
+    }
+    try:
+        UpdateLeverageRequest(**fields, leverage=spelling)
+        spec_accepts = True
+    except ValidationError:
+        spec_accepts = False
+    try:
+        parse_leverage(spelling)
+        sdk_accepts = True
+    except ValueError:
+        sdk_accepts = False
+    assert sdk_accepts == spec_accepts
 
 
 @pytest.mark.parametrize(
@@ -382,7 +426,9 @@ def test_payload_signs_a_decimal_leverage_and_sends_it_as_a_string(client: ReyaT
     assert UpdateLeverageRequest(**payload).to_dict()["leverage"] == "5.34"
 
 
-@pytest.mark.parametrize("leverage,wire", [("5.30", "5.3"), ("010", "10"), (Decimal("1E+1"), "10"), ("24.99", "24.99")])
+@pytest.mark.parametrize(
+    "leverage,wire", [("5.30", "5.3"), ("10.00", "10"), (Decimal("1E+1"), "10"), ("24.99", "24.99")]
+)
 def test_payload_sends_the_canonical_leverage_string(client: ReyaTradingClient, leverage: Any, wire: str) -> None:
     payload = client.build_update_leverage_payload(market(), leverage, deadline=PINNED_DEADLINE)
     assert payload["leverage"] == wire
@@ -423,7 +469,8 @@ def test_identical_inputs_sign_the_identical_payload(client: ReyaTradingClient) 
     [
         ({"leverage": 0}, "leverage"),
         ({"leverage": MAX_LEVERAGE + 1}, "leverage"),
-        ({"leverage": "0.99"}, "from 1 to"),
+        ({"leverage": "0.99"}, "at least 1"),
+        ({"leverage": "05.3"}, "leading zeros"),
         ({"leverage": "25.01"}, "from 1 to"),
         ({"leverage": "5.345"}, "two decimal places"),
         ({"leverage": "1e1"}, "plain decimal"),
@@ -619,7 +666,7 @@ def test_update_leverage_request_takes_leverage_as_a_two_decimal_string() -> Non
     }
     for leverage in ("10", "5.3", "5.34"):
         assert UpdateLeverageRequest(**fields, leverage=leverage).leverage == leverage
-    rejected: tuple[Any, ...] = ("5.345", "1e1", "-1", 10, 5.34)
+    rejected: tuple[Any, ...] = ("5.345", "0.5", "05.3", "1e1", "-1", 10, 5.34)
     for value in rejected:
         with pytest.raises(ValidationError):
             UpdateLeverageRequest(**fields, leverage=value)
@@ -633,8 +680,9 @@ def test_leverage_responses_carry_the_string_as_sent(leverage: str) -> None:
     assert response is not None and response.leverage == leverage
     row = WalletLeverage.from_dict({"accountId": ACCOUNT_ID, "symbol": SYMBOL, "leverage": leverage})
     assert row is not None and row.leverage == leverage
-    with pytest.raises(ValidationError):
-        WalletLeverage.from_dict({"accountId": ACCOUNT_ID, "symbol": SYMBOL, "leverage": 10})
+    for rejected in (10, "0.5", "05.3"):
+        with pytest.raises(ValidationError):
+            WalletLeverage.from_dict({"accountId": ACCOUNT_ID, "symbol": SYMBOL, "leverage": rejected})
 
 
 @pytest.mark.parametrize("leverage", ["10", "5.34"])

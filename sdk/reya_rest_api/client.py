@@ -1107,8 +1107,8 @@ class ReyaTradingClient:
 
         ``leverage`` is from 1 to the market's ``maxLeverage`` with at most two
         decimal places, such as ``"5.34"``; ``maxLeverage`` removes the setting.
-        Pass it as an ``int``, a ``str`` (``"5.34"``, no sign or exponent) or a
-        ``decimal.Decimal``; a ``float`` is refused, since its binary value is
+        Pass it as an ``int``, a ``str`` (``"5.34"``; no sign, exponent or
+        leading zero) or a ``decimal.Decimal``; a ``float`` is refused, since its binary value is
         not the decimal written and the signed value must be exact. It is sent
         as the canonical decimal string (``"5.30"`` goes as ``"5.3"``).
         Leverage sets only the account's initial margin requirement on that
@@ -1172,8 +1172,9 @@ class ReyaTradingClient:
         the exact ``imMultiplier`` the signed ``customRisk`` is computed from:
         ``ceil(10**58 / (imMultiplierE18**2 * (100 * leverage)**2))`` in integers,
         ``0`` at ``maxLeverage``. Same arg semantics as :meth:`update_leverage`;
-        a leverage that is a float, has more than two decimal places or lies
-        outside ``[1, maxLeverage]`` raises ``ValueError`` before signing.
+        a leverage that is a float, a string with a leading zero, has more than
+        two decimal places or lies outside ``[1, maxLeverage]`` raises
+        ``ValueError`` before signing.
         """
         resolved_account_id = account_id if account_id is not None else self.config.account_id
         if resolved_account_id is None:

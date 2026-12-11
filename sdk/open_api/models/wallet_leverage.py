@@ -29,7 +29,7 @@ class WalletLeverage(BaseModel):
     """ # noqa: E501
     account_id: Annotated[int, Field(strict=True, ge=0)] = Field(description="Perpetual margin account ID.", alias="accountId")
     symbol: Annotated[str, Field(strict=True)] = Field(description="Trading symbol (e.g., BTCRUSDPERP, WETHRUSD)")
-    leverage: Annotated[str, Field(strict=True)] = Field(description="The account's leverage setting on this market, at most two decimal places, capped at the market's current maxLeverage.")
+    leverage: Annotated[str, Field(strict=True)] = Field(description="The account's leverage setting on this market, capped at the market's current maxLeverage.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["accountId", "symbol", "leverage"]
 
@@ -43,8 +43,8 @@ class WalletLeverage(BaseModel):
     @field_validator('leverage')
     def leverage_validate_regular_expression(cls, value):
         """Validates the regular expression"""
-        if not re.match(r"^\d+(\.\d+)?([eE][+-]?\d+)?$", value):
-            raise ValueError(r"must validate the regular expression /^\d+(\.\d+)?([eE][+-]?\d+)?$/")
+        if not re.match(r"^[1-9]\d*(\.\d{1,2})?$", value):
+            raise ValueError(r"must validate the regular expression /^[1-9]\d*(\.\d{1,2})?$/")
         return value
 
     model_config = ConfigDict(

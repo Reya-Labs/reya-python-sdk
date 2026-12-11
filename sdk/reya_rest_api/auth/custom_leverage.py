@@ -47,10 +47,10 @@ RESET_CUSTOM_RISK = 0
 # Exponent notation is refused rather than interpreted, as the API's own parser does.
 _IM_MULTIPLIER_PATTERN = re.compile(r"\d+(\.\d{1,18})?")
 
-# The wire pattern of `leverage` (`^\d+(\.\d{1,2})?$`), ASCII digits only. The
-# looser pattern tells "too many decimal places" apart from "not a plain decimal"
-# (a sign, an exponent, spaces) in the error.
-_LEVERAGE_PATTERN = re.compile(r"[0-9]+(\.[0-9]{1,2})?")
+# A plain decimal string: ASCII digits, an optional fraction, no sign, exponent or
+# spaces. `parse_leverage` then applies the rest of the shared `Leverage` schema,
+# `^[1-9]\d*(\.\d{1,2})?$` (at least 1, no leading zeros, at most two decimal
+# places), one rule at a time so the error names the one that failed.
 _PLAIN_DECIMAL_PATTERN = re.compile(r"[0-9]+(\.[0-9]+)?")
 
 
@@ -81,16 +81,17 @@ def parse_im_multiplier(im_multiplier: str) -> int:
 def parse_leverage(leverage: LeverageInput) -> int:
     """Return ``leverage`` in hundredths, exactly: ``"5.34"`` is ``534``, ``10`` is ``1000``.
 
-    Takes an ``int``, a plain decimal ``str`` matching the wire pattern
-    ``^\\d+(\\.\\d{1,2})?$`` (no sign, exponent or spaces), or a finite
-    ``Decimal`` whose value has at most two decimal places (``Decimal("5.340")``
-    is 5.34). The value is read from the digits, so no ``Decimal`` context
+    Takes an ``int``, a ``str`` matching the API's ``Leverage`` schema
+    ``^[1-9]\\d*(\\.\\d{1,2})?$`` (at least 1, no leading zeros, at most two
+    decimal places; no sign, exponent or spaces), or a finite ``Decimal`` whose
+    value is at least 1 with at most two decimal places (``Decimal("5.340")`` is
+    5.34). The value is read from the digits, so no ``Decimal`` context
     precision or rounding is involved.
 
-    Raises ``ValueError`` for a ``float`` or ``bool``, a string that is not a
-    plain decimal, or a value with more than two decimal places. The range
-    (1 to the market's ``maxLeverage``) is checked by
-    :func:`custom_risk_for_leverage_setting`.
+    Raises ``ValueError`` naming the rule for a ``float`` or ``bool``, a string
+    that is not a plain decimal or has a leading zero, a value with more than two
+    decimal places, or a value below 1. The market's ``maxLeverage`` is checked
+    by :func:`custom_risk_for_leverage_setting`.
     """
     if isinstance(leverage, bool):
         raise ValueError(f"leverage must be a number, not a bool (got {leverage!r})")
@@ -99,19 +100,22 @@ def parse_leverage(leverage: LeverageInput) -> int:
             f"leverage must be an int, a str or a Decimal, not a float (got {leverage!r}); "
             "pass a string such as '5.34' so the signed value is exact"
         )
+    hundredths: int
     if isinstance(leverage, int):
-        return leverage * _LEVERAGE_SCALE
-    if isinstance(leverage, str):
-        if _LEVERAGE_PATTERN.fullmatch(leverage):
-            whole, _, fraction = leverage.partition(".")
-            return int(whole) * _LEVERAGE_SCALE + int(fraction.ljust(LEVERAGE_DECIMALS, "0"))
-        if _PLAIN_DECIMAL_PATTERN.fullmatch(leverage):
+        hundredths = leverage * _LEVERAGE_SCALE
+    elif isinstance(leverage, str):
+        if not _PLAIN_DECIMAL_PATTERN.fullmatch(leverage):
+            raise ValueError(
+                f"leverage must be a plain decimal string with at most two decimal places, such as '5.34' "
+                f"(no sign, exponent or spaces; got {leverage!r})"
+            )
+        whole, _, fraction = leverage.partition(".")
+        if len(fraction) > LEVERAGE_DECIMALS:
             raise ValueError(f"leverage must have at most two decimal places (got {leverage!r})")
-        raise ValueError(
-            f"leverage must be a plain decimal string with at most two decimal places, such as '5.34' "
-            f"(no sign, exponent or spaces; got {leverage!r})"
-        )
-    if isinstance(leverage, Decimal):
+        if len(whole) > 1 and whole.startswith("0"):
+            raise ValueError(f"leverage must not have leading zeros (got {leverage!r})")
+        hundredths = int(whole) * _LEVERAGE_SCALE + int(fraction.ljust(LEVERAGE_DECIMALS, "0"))
+    elif isinstance(leverage, Decimal):
         if not leverage.is_finite():
             raise ValueError(f"leverage must be a finite number (got {leverage!r})")
         sign, digits, exponent = leverage.as_tuple()
@@ -119,26 +123,31 @@ def parse_leverage(leverage: LeverageInput) -> int:
         assert isinstance(exponent, int)
         coefficient = int("".join(map(str, digits)))
         shift = exponent + LEVERAGE_DECIMALS
-        hundredths: int
         if shift >= 0:
             hundredths = coefficient * 10**shift
         else:
             hundredths, remainder = divmod(coefficient, 10**-shift)
             if remainder:
                 raise ValueError(f"leverage must have at most two decimal places (got {leverage!r})")
-        return -hundredths if sign else hundredths
-    raise ValueError(f"leverage must be an int, a str or a Decimal (got {leverage!r})")
+        if sign:
+            hundredths = -hundredths
+    else:
+        raise ValueError(f"leverage must be an int, a str or a Decimal (got {leverage!r})")
+    if hundredths < _LEVERAGE_SCALE:
+        raise ValueError(f"leverage must be at least 1 (got {leverage!r})")
+    return hundredths
 
 
 def format_leverage(leverage_e2: int) -> str:
-    """Return the canonical wire string of a leverage given in hundredths.
+    """Return the canonical wire string of a leverage given in hundredths, which
+    matches the API's ``Leverage`` schema.
 
-    No trailing zeros and no exponent: ``1000`` is ``"10"``, ``530`` is
-    ``"5.3"``, ``534`` is ``"5.34"``.
+    No leading or trailing zeros and no exponent: ``1000`` is ``"10"``, ``530``
+    is ``"5.3"``, ``534`` is ``"5.34"``.
     """
     _require_whole_number("leverage_e2", leverage_e2)
-    if leverage_e2 < 0:
-        raise ValueError(f"leverage must not be negative (got {leverage_e2} hundredths)")
+    if leverage_e2 < _LEVERAGE_SCALE:
+        raise ValueError(f"leverage must be at least 1 (got {leverage_e2} hundredths)")
     whole, hundredths = divmod(leverage_e2, _LEVERAGE_SCALE)
     if hundredths == 0:
         return str(whole)
@@ -147,7 +156,7 @@ def format_leverage(leverage_e2: int) -> str:
 
 def custom_risk_from_leverage(leverage: LeverageInput, im_multiplier_e18: int) -> int:
     """Return the custom risk value (SD1x18, raw 1e18 units) that caps a market
-    at ``leverage`` (at most two decimal places).
+    at ``leverage`` (at least 1, at most two decimal places).
 
     Core keeps the value ``d`` in the units of the market's risk-matrix cell, so
     the initial margin rate it implies is ``imMultiplier * sqrt(d)`` and the
@@ -161,13 +170,11 @@ def custom_risk_from_leverage(leverage: LeverageInput, im_multiplier_e18: int) -
     (a larger ``d`` is a larger margin). For a whole-number leverage this is
     ``ceil(10**54 / (im_multiplier_e18**2 * L**2))``.
 
-    Raises ``ValueError`` for a leverage :func:`parse_leverage` refuses or that
-    is not positive, a non-positive multiplier, or a pair whose value would
-    exceed 1 (``m * L < 1``), which Core rejects with ``InvalidCustomRisk``.
+    Raises ``ValueError`` for a leverage :func:`parse_leverage` refuses, a
+    non-positive multiplier, or a pair whose value would exceed 1
+    (``m * L < 1``), which Core rejects with ``InvalidCustomRisk``.
     """
     leverage_e2 = parse_leverage(leverage)
-    if leverage_e2 <= 0:
-        raise ValueError(f"leverage must be positive (got {leverage!r})")
     _require_whole_number("im_multiplier_e18", im_multiplier_e18)
     if im_multiplier_e18 <= 0:
         raise ValueError(f"im_multiplier_e18 must be a positive raw 1e18 integer (got {im_multiplier_e18})")
@@ -189,15 +196,15 @@ def custom_risk_for_leverage_setting(leverage: LeverageInput, im_multiplier_e18:
     at ``max_leverage`` it is ``0``, the reset to the market's default. The
     server derives the value from this same rule.
 
-    Raises ``ValueError`` for a leverage :func:`parse_leverage` refuses or
-    outside ``[1, max_leverage]``, or a maximum that is not a positive whole
-    number.
+    Raises ``ValueError`` for a leverage :func:`parse_leverage` refuses (which
+    includes one below 1) or above ``max_leverage``, or a maximum that is not a
+    positive whole number.
     """
     _require_whole_number("max_leverage", max_leverage)
     if max_leverage <= 0:
         raise ValueError(f"max_leverage must be a positive whole number (got {max_leverage})")
     leverage_e2 = parse_leverage(leverage)
-    if not _LEVERAGE_SCALE <= leverage_e2 <= max_leverage * _LEVERAGE_SCALE:
+    if leverage_e2 > max_leverage * _LEVERAGE_SCALE:
         raise ValueError(f"leverage must be from 1 to the market's maxLeverage {max_leverage} (got {leverage!r})")
     if leverage_e2 == max_leverage * _LEVERAGE_SCALE:
         return RESET_CUSTOM_RISK
@@ -206,9 +213,8 @@ def custom_risk_for_leverage_setting(leverage: LeverageInput, im_multiplier_e18:
 
 def canonical_leverage(leverage: LeverageInput) -> str:
     """Return ``leverage`` as the wire string the API takes: ``Decimal("5.30")``
-    and ``"5.30"`` are ``"5.3"``, ``10`` and ``"010"`` are ``"10"``.
+    and ``"5.30"`` are ``"5.3"``, ``10`` and ``Decimal("1E+1")`` are ``"10"``.
 
-    Raises ``ValueError`` for a leverage :func:`parse_leverage` refuses or that
-    is negative.
+    Raises ``ValueError`` for a leverage :func:`parse_leverage` refuses.
     """
     return format_leverage(parse_leverage(leverage))

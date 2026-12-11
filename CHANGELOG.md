@@ -12,9 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `ReyaTradingClient.update_leverage(symbol, leverage)` sets an account's
   leverage on one perp market through `POST /v2/updateLeverage`. Leverage has at
   most two decimal places (`10`, `"5.3"`, `"5.34"`) and is taken as an `int`, a
-  `str` or a `decimal.Decimal`; a `float` is refused, as is a value with more
-  decimal places or outside 1 to the market's `maxLeverage` (each a `ValueError`
-  naming the rule). It is sent as the canonical decimal string (`"5.30"` goes as
+  `str` or a `decimal.Decimal`; a `float` is refused, as is a string with a
+  leading zero, a value with more decimal places or one outside 1 to the
+  market's `maxLeverage` (each a `ValueError` naming the rule). It is sent as the canonical decimal string (`"5.30"` goes as
   `"5.3"`). The client fetches the market's current definition, converts the
   leverage into the signed `customRisk`
   (`ceil(10**58 / (imMultiplierE18**2 * (100 * leverage)**2))`, integers only,
