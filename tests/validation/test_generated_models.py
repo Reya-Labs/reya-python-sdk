@@ -672,7 +672,7 @@ _WS_POSITION_RISK = {
     "fundingSinceOpen": "0",
     "liquidationMarginRequirement": "3",
     "initialMarginRequirement": "10",
-    "leverage": 10,
+    "leverage": "5.34",
     "liquidationPrice": None,
     "hasCorrelatedCollateral": False,
     "updatedAt": 1747927089946,
@@ -696,6 +696,8 @@ def test_ws_info_position_risk_accepts_a_null_liquidation_price() -> None:
     risk = WsInfoPositionRisk.model_validate(dict(_WS_POSITION_RISK))
 
     assert risk.liquidation_price is None
+    # Leverage is a decimal string with up to two decimal places, passed through as is.
+    assert risk.leverage == "5.34"
     assert risk.model_dump(mode="json", by_alias=True) == _WS_POSITION_RISK
 
 

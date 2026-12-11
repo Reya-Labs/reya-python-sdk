@@ -41,7 +41,7 @@ class PositionRisk(BaseModel):
     funding_since_open: Annotated[str, Field(strict=True)] = Field(description="Funding on the position since it opened, in rUSD; positive means the position received funding. A position opens from flat or when it flips to the other side; increases and partial closes keep the running total. Includes fundingSinceChange and updates live. Already included in collateralValue and marginBalance: do not add it to them.", alias="fundingSinceOpen")
     liquidation_margin_requirement: Annotated[str, Field(strict=True)] = Field(description="This position's liquidation margin requirement, in rUSD.", alias="liquidationMarginRequirement")
     initial_margin_requirement: Annotated[str, Field(strict=True)] = Field(description="This position's initial margin requirement in rUSD, at its leverage. Rounded up per position, so positions can sum to slightly more than the account's initialMarginRequirement.", alias="initialMarginRequirement")
-    leverage: Annotated[int, Field(strict=True, ge=0)] = Field(description="The account's leverage on this market: its setting (GET /wallet/{address}/leverages), capped at the market's maxLeverage, or maxLeverage without a setting.")
+    leverage: Annotated[str, Field(strict=True)] = Field(description="The account's leverage on this market, at most two decimal places: its setting (GET /wallet/{address}/leverages), capped at the market's maxLeverage, or maxLeverage without a setting.")
     liquidation_price: Optional[Annotated[str, Field(strict=True)]] = Field(description="Estimated cross-margin liquidation price, holding other marks fixed (collateral that tracks this market moves with it) and rounded to the price tick toward the mark. Null when no positive price is a liquidation boundary.", alias="liquidationPrice")
     has_correlated_collateral: StrictBool = Field(description="True when the account holds or owes non-stable collateral that tracks this market's underlying; the liquidation price moves that collateral with the mark.", alias="hasCorrelatedCollateral")
     updated_at: Annotated[int, Field(strict=True, ge=0)] = Field(description="Calculation time, in Unix milliseconds.", alias="updatedAt")
@@ -114,6 +114,13 @@ class PositionRisk(BaseModel):
 
     @field_validator('initial_margin_requirement')
     def initial_margin_requirement_validate_regular_expression(cls, value):
+        """Validates the regular expression"""
+        if not re.match(r"^\d+(\.\d+)?([eE][+-]?\d+)?$", value):
+            raise ValueError(r"must validate the regular expression /^\d+(\.\d+)?([eE][+-]?\d+)?$/")
+        return value
+
+    @field_validator('leverage')
+    def leverage_validate_regular_expression(cls, value):
         """Validates the regular expression"""
         if not re.match(r"^\d+(\.\d+)?([eE][+-]?\d+)?$", value):
             raise ValueError(r"must validate the regular expression /^\d+(\.\d+)?([eE][+-]?\d+)?$/")

@@ -1856,7 +1856,7 @@ class WalletDataApi:
     ) -> List[WalletLeverage]:
         """Get wallet leverage settings
 
-        Returns the leverage each of the wallet's perpetual accounts has set per market: one row per account and market with a setting, ordered by account ID, then symbol. `leverage` is the setting, capped at the market's current `maxLeverage`. A market without a setting uses its `maxLeverage` (GET /perpMarketDefinitions). POST /updateLeverage sets leverage and describes its effect.  Pass `accountId` to select one account; an `accountId` the wallet does not own returns an empty list. A wallet with no accounts returns 400 `NO_ACCOUNTS_FOUND_ERROR`. 
+        Returns the leverage each of the wallet's perpetual accounts has set per market: one row per account and market with a setting, ordered by account ID, then symbol. `leverage` is the setting, a decimal string with at most two decimal places, capped at the market's current `maxLeverage`. A market without a setting uses its `maxLeverage` (GET /perpMarketDefinitions). POST /updateLeverage sets leverage and describes its effect.  Pass `accountId` to select one account; an `accountId` the wallet does not own returns an empty list. A wallet with no accounts returns 400 `NO_ACCOUNTS_FOUND_ERROR`. 
 
         :param address: (required)
         :type address: str
@@ -1929,7 +1929,7 @@ class WalletDataApi:
     ) -> ApiResponse[List[WalletLeverage]]:
         """Get wallet leverage settings
 
-        Returns the leverage each of the wallet's perpetual accounts has set per market: one row per account and market with a setting, ordered by account ID, then symbol. `leverage` is the setting, capped at the market's current `maxLeverage`. A market without a setting uses its `maxLeverage` (GET /perpMarketDefinitions). POST /updateLeverage sets leverage and describes its effect.  Pass `accountId` to select one account; an `accountId` the wallet does not own returns an empty list. A wallet with no accounts returns 400 `NO_ACCOUNTS_FOUND_ERROR`. 
+        Returns the leverage each of the wallet's perpetual accounts has set per market: one row per account and market with a setting, ordered by account ID, then symbol. `leverage` is the setting, a decimal string with at most two decimal places, capped at the market's current `maxLeverage`. A market without a setting uses its `maxLeverage` (GET /perpMarketDefinitions). POST /updateLeverage sets leverage and describes its effect.  Pass `accountId` to select one account; an `accountId` the wallet does not own returns an empty list. A wallet with no accounts returns 400 `NO_ACCOUNTS_FOUND_ERROR`. 
 
         :param address: (required)
         :type address: str
@@ -2002,7 +2002,7 @@ class WalletDataApi:
     ) -> RESTResponseType:
         """Get wallet leverage settings
 
-        Returns the leverage each of the wallet's perpetual accounts has set per market: one row per account and market with a setting, ordered by account ID, then symbol. `leverage` is the setting, capped at the market's current `maxLeverage`. A market without a setting uses its `maxLeverage` (GET /perpMarketDefinitions). POST /updateLeverage sets leverage and describes its effect.  Pass `accountId` to select one account; an `accountId` the wallet does not own returns an empty list. A wallet with no accounts returns 400 `NO_ACCOUNTS_FOUND_ERROR`. 
+        Returns the leverage each of the wallet's perpetual accounts has set per market: one row per account and market with a setting, ordered by account ID, then symbol. `leverage` is the setting, a decimal string with at most two decimal places, capped at the market's current `maxLeverage`. A market without a setting uses its `maxLeverage` (GET /perpMarketDefinitions). POST /updateLeverage sets leverage and describes its effect.  Pass `accountId` to select one account; an `accountId` the wallet does not own returns an empty list. A wallet with no accounts returns 400 `NO_ACCOUNTS_FOUND_ERROR`. 
 
         :param address: (required)
         :type address: str

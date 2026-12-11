@@ -6,24 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- Custom leverage (RET-299), regenerated from the released specs `3.7.21`
-  (Reya-Labs/reya-api-specs#135), which include the releases `3.7.17` to
-  `3.7.20`. `ReyaTradingClient.update_leverage(symbol,
-  leverage)` sets an account's leverage on one perp market through
-  `POST /v2/updateLeverage`: it fetches the market's current definition, converts
-  the whole-number leverage into the signed `customRisk`
-  (`ceil(10**54 / (imMultiplierE18**2 * leverage**2))`, integers only; `0` at
-  `maxLeverage`, the reset), signs EIP-712 `SetAccountMarketCustomRisk` over the
-  orders-gateway domain, and returns `UpdateLeverageResponse` once the update
-  has taken effect, with its `txHash`. The struct carries no nonce: a signed
-  update is valid until its deadline (at most 300 s ahead) and is applied at
-  most once; resending an accepted one returns
+- Custom leverage (RET-299), regenerated from the specs `3.7.21`
+  (Reya-Labs/reya-api-specs#135, with #144's leverage of up to two decimal
+  places), which include the releases `3.7.17` to `3.7.20`.
+  `ReyaTradingClient.update_leverage(symbol, leverage)` sets an account's
+  leverage on one perp market through `POST /v2/updateLeverage`. Leverage has at
+  most two decimal places (`10`, `"5.3"`, `"5.34"`) and is taken as an `int`, a
+  `str` or a `decimal.Decimal`; a `float` is refused, as is a value with more
+  decimal places or outside 1 to the market's `maxLeverage` (each a `ValueError`
+  naming the rule). It is sent as the canonical decimal string (`"5.30"` goes as
+  `"5.3"`). The client fetches the market's current definition, converts the
+  leverage into the signed `customRisk`
+  (`ceil(10**58 / (imMultiplierE18**2 * (100 * leverage)**2))`, integers only,
+  which for a whole number is `ceil(10**54 / (imMultiplierE18**2 * leverage**2))`;
+  `0` at `maxLeverage`, the reset), signs EIP-712 `SetAccountMarketCustomRisk`
+  over the orders-gateway domain, and returns `UpdateLeverageResponse` once the
+  update has taken effect, with its `txHash`. The struct carries no nonce: a
+  signed update is valid until its deadline (at most 300 s ahead) and is applied
+  at most once; resending an accepted one returns
   `LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR`. The conversion lives in
-  `sdk.reya_rest_api.auth.custom_leverage` and the signer is
+  `sdk.reya_rest_api.auth.custom_leverage` (`parse_leverage`,
+  `canonical_leverage`, `custom_risk_for_leverage_setting`) and the signer is
   `SignatureGenerator.sign_set_account_market_custom_risk`.
   `ReyaTradingClient.get_leverages()` reads `GET /v2/wallet/{address}/leverages`
   as `WalletLeverage` rows. `MarketDefinition` gains the exact, required
-  `imMultiplier`; `PositionRisk` gains `leverage` and `initialMarginRequirement`;
+  `imMultiplier`; `PositionRisk` gains `leverage` and `initialMarginRequirement`.
+  `leverage` in `UpdateLeverageResponse`, `WalletLeverage` and `PositionRisk`
+  (REST and WebSocket) is the API's decimal string, passed through unconverted.
   `RequestErrorCode` gains `LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR`,
   `LEVERAGE_UPDATE_IN_PROGRESS_ERROR`,
   `LEVERAGE_NOT_ALLOWED_ERROR` and `UPDATE_LEVERAGE_OTHER_ERROR`. The jump from
@@ -50,9 +59,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `scripts/postprocess-nullable-fields.py` restores it from the shared schema
   after each WebSocket generation.
   Release order: publish this version only once the API with custom leverage
-  (reya-off-chain-monorepo#3578) is live on every environment the SDK targets,
-  because `MarketDefinition.im_multiplier` and `PositionRisk.leverage` /
-  `initial_margin_requirement` are required and `start()` fails against an older API.
+  (reya-off-chain-monorepo#3578), taking and returning leverage as a decimal
+  string, is live on every environment the SDK targets, because
+  `MarketDefinition.im_multiplier` and `PositionRisk.leverage` /
+  `initial_margin_requirement` are required and `start()` fails against an older
+  API, and an API that still returns whole-number leverage fails to parse.
   `CreateOrderResponse` and `ModifyOrderResponse` also require `limit_px` (specs
   `3.7.19`), which that API returns.
 - Strategy examples in `examples/strategies/`: `mark_feed.py`, a reconnecting,

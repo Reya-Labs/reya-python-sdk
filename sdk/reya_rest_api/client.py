@@ -50,7 +50,12 @@ from sdk.open_api.models.update_leverage_request import UpdateLeverageRequest
 from sdk.open_api.models.update_leverage_response import UpdateLeverageResponse
 from sdk.open_api.models.wallet_configuration import WalletConfiguration
 from sdk.open_api.models.wallet_leverage import WalletLeverage
-from sdk.reya_rest_api.auth.custom_leverage import custom_risk_for_leverage_setting, parse_im_multiplier
+from sdk.reya_rest_api.auth.custom_leverage import (
+    LeverageInput,
+    canonical_leverage,
+    custom_risk_for_leverage_setting,
+    parse_im_multiplier,
+)
 from sdk.reya_rest_api.auth.signatures import OrderTypeInt, SignatureGenerator, TimeInForceInt
 from sdk.reya_rest_api.config import TradingConfig, get_config
 
@@ -1094,16 +1099,20 @@ class ReyaTradingClient:
     async def update_leverage(
         self,
         symbol: str,
-        leverage: int,
+        leverage: LeverageInput,
         account_id: Optional[int] = None,
         deadline: Optional[int] = None,
     ) -> UpdateLeverageResponse:
         """Set an account's leverage on one perp market (POST /v2/updateLeverage).
 
-        ``leverage`` is a whole number from 1 to the market's ``maxLeverage``;
-        ``maxLeverage`` removes the setting. Leverage sets only the account's
-        initial margin requirement on that market. Read settings back with
-        :meth:`get_leverages`.
+        ``leverage`` is from 1 to the market's ``maxLeverage`` with at most two
+        decimal places, such as ``"5.34"``; ``maxLeverage`` removes the setting.
+        Pass it as an ``int``, a ``str`` (``"5.34"``, no sign or exponent) or a
+        ``decimal.Decimal``; a ``float`` is refused, since its binary value is
+        not the decimal written and the signed value must be exact. It is sent
+        as the canonical decimal string (``"5.30"`` goes as ``"5.3"``).
+        Leverage sets only the account's initial margin requirement on that
+        market. Read settings back with :meth:`get_leverages`.
 
         The market definition is fetched on every call, not taken from the
         ``start()`` cache: the signature covers a risk value derived from the
@@ -1124,7 +1133,8 @@ class ReyaTradingClient:
         update again.
 
         The API responds once the update has taken effect (allow up to 60 s),
-        with its ``txHash``. Rejections raise
+        with its ``txHash`` and the ``leverage`` now set, as the API's decimal
+        string (``"5.34"``). Rejections raise
         ``sdk.open_api.exceptions.BadRequestException`` whose ``data`` is a
         ``RequestError``; branch on ``data.error`` (``RequestErrorCode``), in
         particular:
@@ -1151,7 +1161,7 @@ class ReyaTradingClient:
     def build_update_leverage_payload(
         self,
         market: MarketDefinition,
-        leverage: int,
+        leverage: LeverageInput,
         account_id: Optional[int] = None,
         deadline: Optional[int] = None,
     ) -> dict:
@@ -1159,8 +1169,11 @@ class ReyaTradingClient:
 
         Pure (no I/O). ``market`` is the perp market's current definition from
         GET /perpMarketDefinitions; it supplies ``marketId``, ``maxLeverage`` and
-        the exact ``imMultiplier`` the signed ``customRisk`` is computed from.
-        Same arg semantics as :meth:`update_leverage`.
+        the exact ``imMultiplier`` the signed ``customRisk`` is computed from:
+        ``ceil(10**58 / (imMultiplierE18**2 * (100 * leverage)**2))`` in integers,
+        ``0`` at ``maxLeverage``. Same arg semantics as :meth:`update_leverage`;
+        a leverage that is a float, has more than two decimal places or lies
+        outside ``[1, maxLeverage]`` raises ``ValueError`` before signing.
         """
         resolved_account_id = account_id if account_id is not None else self.config.account_id
         if resolved_account_id is None:
@@ -1186,7 +1199,7 @@ class ReyaTradingClient:
         return {
             "accountId": resolved_account_id,
             "symbol": market.symbol,
-            "leverage": leverage,
+            "leverage": canonical_leverage(leverage),
             "deadline": resolved_deadline,
             "signature": signature,
             "signerWallet": self.signer_wallet_address,
@@ -1210,7 +1223,8 @@ class ReyaTradingClient:
         (GET /v2/wallet/{address}/leverages), ordered by account ID, then symbol.
 
         One row per account and market with a setting; ``leverage`` is the
-        setting capped at the market's current ``maxLeverage``. A market without
+        setting as a decimal string with at most two decimal places (``"5.34"``),
+        capped at the market's current ``maxLeverage``. A market without
         a row uses its ``maxLeverage``. Pass ``account_id`` to select one
         account; one the wallet does not own returns an empty list.
         ``wallet_address`` defaults to the owner wallet.

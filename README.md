@@ -29,7 +29,7 @@ This ensures the SDK version always reflects compatibility with the underlying A
 - **Order Entry Resource**
     - Create orders via `/v2/createOrder` (IOC, GTC, SL, TP)
     - Cancel orders via `/v2/cancelOrder`
-    - Set a perp market's leverage via `/v2/updateLeverage`
+    - Set a perp market's leverage (up to two decimal places, e.g. `"5.34"`) via `/v2/updateLeverage`
 
 - **Market Data Resource**
     - Get all perp markets summary via `/v2/perpMarkets/summary`

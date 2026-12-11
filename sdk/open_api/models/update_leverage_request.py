@@ -29,7 +29,7 @@ class UpdateLeverageRequest(BaseModel):
     """ # noqa: E501
     account_id: Annotated[int, Field(strict=True, ge=0)] = Field(alias="accountId")
     symbol: Annotated[str, Field(strict=True)] = Field(description="Trading symbol (e.g., BTCRUSDPERP, WETHRUSD)")
-    leverage: Annotated[int, Field(strict=True, ge=1)] = Field(description="Whole-number leverage from 1 to the market's `maxLeverage`. `maxLeverage` removes the setting.")
+    leverage: Annotated[str, Field(strict=True)] = Field(description="Leverage from 1 to the market's `maxLeverage`, with at most two decimal places. `maxLeverage` removes the setting.")
     deadline: Annotated[int, Field(strict=True, ge=0)]
     signature: StrictStr = Field(description="EIP-712 signature over `SetAccountMarketCustomRisk(uint256 verifyingChainId,uint128 accountId,uint128 marketId,int64 customRisk,uint256 deadline)`, with `customRisk` computed from `leverage` as POST /v2/updateLeverage describes.")
     signer_wallet: Annotated[str, Field(strict=True)] = Field(alias="signerWallet")
@@ -41,6 +41,13 @@ class UpdateLeverageRequest(BaseModel):
         """Validates the regular expression"""
         if not re.match(r"^[A-Za-z0-9]+$", value):
             raise ValueError(r"must validate the regular expression /^[A-Za-z0-9]+$/")
+        return value
+
+    @field_validator('leverage')
+    def leverage_validate_regular_expression(cls, value):
+        """Validates the regular expression"""
+        if not re.match(r"^\d+(\.\d{1,2})?$", value):
+            raise ValueError(r"must validate the regular expression /^\d+(\.\d{1,2})?$/")
         return value
 
     @field_validator('signer_wallet')

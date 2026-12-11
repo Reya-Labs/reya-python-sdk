@@ -13,26 +13,32 @@ from __future__ import annotations
 from typing import Any
 
 import json
+from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from eth_account import Account
 from eth_account.messages import encode_typed_data
+from pydantic import ValidationError
 
 from sdk.async_exec_api.request_error_code import RequestErrorCode as WsExecRequestErrorCode
 from sdk.open_api.exceptions import BadRequestException
 from sdk.open_api.models.market_definition import MarketDefinition
 from sdk.open_api.models.position_risk import PositionRisk
 from sdk.open_api.models.request_error_code import RequestErrorCode
+from sdk.open_api.models.update_leverage_request import UpdateLeverageRequest
 from sdk.open_api.models.update_leverage_response import UpdateLeverageResponse
 from sdk.open_api.models.wallet_leverage import WalletLeverage
 from sdk.reya_rest_api import ReyaTradingClient
 from sdk.reya_rest_api.auth.custom_leverage import (
     MAX_CUSTOM_RISK_E18,
     RESET_CUSTOM_RISK,
+    canonical_leverage,
     custom_risk_for_leverage_setting,
     custom_risk_from_leverage,
+    format_leverage,
     parse_im_multiplier,
+    parse_leverage,
 )
 from sdk.reya_rest_api.auth.signatures import (
     _SET_ACCOUNT_MARKET_CUSTOM_RISK_TYPE,
@@ -47,6 +53,7 @@ pytestmark = pytest.mark.offline
 
 E18 = 10**18
 E54 = E18**3
+E58 = 10**58
 M_1_3 = 1_300_000_000_000_000_000
 
 PRIVATE_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
@@ -114,16 +121,66 @@ def _last_nonce(client: ReyaTradingClient) -> int:
 
 
 @pytest.mark.parametrize(
+    "leverage,max_leverage,expected",
+    [
+        # The examples of POST /v2/updateLeverage, shared with the API and the UI.
+        ("10", 25, 5_917_159_763_313_610),
+        ("5.34", 25, 20_750_605_855_439_162),
+        ("25", 25, 0),
+    ],
+)
+def test_spec_examples_at_a_1_3_multiplier(leverage: str, max_leverage: int, expected: int) -> None:
+    assert custom_risk_for_leverage_setting(leverage, parse_im_multiplier("1.3"), max_leverage) == expected
+
+
+@pytest.mark.parametrize(
     "leverage,expected",
     [
         (1, 591_715_976_331_360_947),
         (10, 5_917_159_763_313_610),
         (25, 946_745_562_130_178),
         (50, 236_686_390_532_545),
+        ("1.01", 580_056_833_968_592_243),
+        ("5.5", 19_560_858_721_697_883),
+        ("5.34", 20_750_605_855_439_162),
+        ("24.99", 947_503_413_260_240),
     ],
 )
-def test_conversion_table_for_a_1_3_multiplier(leverage: int, expected: int) -> None:
+def test_conversion_table_for_a_1_3_multiplier(leverage: int | str, expected: int) -> None:
     assert custom_risk_from_leverage(leverage, parse_im_multiplier("1.3")) == expected
+
+
+@pytest.mark.parametrize("multiplier", ["1", "1.3", "1.5", "4"])
+def test_whole_leverage_signs_what_the_whole_number_formula_signed(multiplier: str) -> None:
+    # Hundredths change nothing for a whole number: ceil(10^58 / (m^2 (100 L)^2))
+    # is ceil(10^54 / (m^2 L^2)), the value signed before decimals were allowed.
+    m = parse_im_multiplier(multiplier)
+    for leverage in range(1, 101):
+        whole_number_rule = -(-E54 // (m * m * leverage * leverage))
+        for spelling in (leverage, str(leverage), f"{leverage}.0", f"{leverage}.00", Decimal(leverage)):
+            assert custom_risk_from_leverage(spelling, m) == whole_number_rule, (multiplier, spelling)
+
+
+@pytest.mark.parametrize(
+    "leverage,hundredths",
+    [("1.01", 101), ("5.5", 550), ("5.34", 534), ("24.99", 2499), ("99.99", 9999), ("1.1", 110)],
+)
+@pytest.mark.parametrize("multiplier", [M_1_3, E18, 1_500_000_000_000_000_000, 4 * E18])
+def test_decimal_leverage_rounds_up_in_hundredths(leverage: str, hundredths: int, multiplier: int) -> None:
+    value = custom_risk_from_leverage(leverage, multiplier)
+    scale = multiplier * multiplier * hundredths * hundredths
+    # value * m^2 * C^2 >= 10^58  <=>  1 / (m * sqrt(value)) <= C / 100
+    assert value * scale >= E58
+    assert (value - 1) * scale < E58
+    assert custom_risk_from_leverage(Decimal(leverage), multiplier) == value
+
+
+def test_a_hundredth_more_leverage_signs_a_smaller_value() -> None:
+    assert (
+        custom_risk_from_leverage("24.99", M_1_3)
+        > custom_risk_from_leverage(25, M_1_3)
+        > custom_risk_from_leverage("25.01", M_1_3)
+    )
 
 
 def test_conversion_is_exact_when_the_division_is() -> None:
@@ -158,22 +215,92 @@ def test_conversion_bounds() -> None:
     assert custom_risk_from_leverage(2, E18 // 2) == MAX_CUSTOM_RISK_E18
 
 
-@pytest.mark.parametrize("leverage", [0, -1, 1.5, True, "10", None])
-def test_conversion_rejects_a_non_positive_or_non_integer_leverage(leverage: Any) -> None:
+@pytest.mark.parametrize("leverage", [0, -1, "0", "0.00", "-1", 1.5, 10.0, True, None, "1e1", "5.345", Decimal("-2")])
+def test_conversion_rejects_a_non_positive_or_malformed_leverage(leverage: Any) -> None:
     with pytest.raises(ValueError, match="leverage"):
         custom_risk_from_leverage(leverage, M_1_3)
 
 
-def test_leverage_at_the_maximum_signs_the_reset() -> None:
-    assert custom_risk_for_leverage_setting(MAX_LEVERAGE, M_1_3, MAX_LEVERAGE) == RESET_CUSTOM_RISK == 0
+@pytest.mark.parametrize("leverage", [MAX_LEVERAGE, "25", "25.0", "25.00", "025", Decimal("25"), Decimal("25.000")])
+def test_leverage_at_the_maximum_signs_the_reset(leverage: Any) -> None:
+    assert custom_risk_for_leverage_setting(leverage, M_1_3, MAX_LEVERAGE) == RESET_CUSTOM_RISK == 0
+
+
+def test_leverage_below_the_maximum_signs_the_conversion() -> None:
     assert custom_risk_for_leverage_setting(1, M_1_3, 1) == 0
     assert custom_risk_for_leverage_setting(24, M_1_3, MAX_LEVERAGE) == custom_risk_from_leverage(24, M_1_3)
+    assert custom_risk_for_leverage_setting("24.99", M_1_3, MAX_LEVERAGE) == custom_risk_from_leverage("24.99", M_1_3)
+    assert custom_risk_for_leverage_setting("1", M_1_3, MAX_LEVERAGE) == custom_risk_from_leverage(1, M_1_3)
 
 
-@pytest.mark.parametrize("leverage,max_leverage", [(0, 25), (26, 25), (2.5, 25), (10, 0), (10, 10.5)])
-def test_setting_rejects_a_leverage_outside_one_to_max(leverage: Any, max_leverage: Any) -> None:
-    with pytest.raises(ValueError):
-        custom_risk_for_leverage_setting(leverage, M_1_3, max_leverage)
+@pytest.mark.parametrize(
+    "leverage,match",
+    [
+        ("5.345", "at most two decimal places"),
+        (Decimal("5.345"), "at most two decimal places"),
+        ("0.99", "from 1 to the market's maxLeverage 25"),
+        (0, "from 1 to the market's maxLeverage 25"),
+        ("25.01", "from 1 to the market's maxLeverage 25"),
+        (26, "from 1 to the market's maxLeverage 25"),
+        (Decimal("25.01"), "from 1 to the market's maxLeverage 25"),
+        (-1, "from 1 to the market's maxLeverage 25"),
+        (Decimal("-1"), "from 1 to the market's maxLeverage 25"),
+        ("-1", "plain decimal string"),
+        ("+5", "plain decimal string"),
+        ("1e1", "plain decimal string"),
+        ("1E1", "plain decimal string"),
+        (" 5", "plain decimal string"),
+        ("5 ", "plain decimal string"),
+        ("5.", "plain decimal string"),
+        (".5", "plain decimal string"),
+        ("5,34", "plain decimal string"),
+        ("", "plain decimal string"),
+        ("\u0665", "plain decimal string"),  # ARABIC-INDIC DIGIT FIVE: \d would match it
+        (5.34, "not a float"),
+        (0.1 + 0.2, "not a float"),
+        (25.0, "not a float"),
+        (True, "not a bool"),
+        (None, "int, a str or a Decimal"),
+        (Decimal("NaN"), "finite"),
+        (Decimal("Infinity"), "finite"),
+    ],
+)
+def test_setting_rejects_a_leverage_naming_the_rule(leverage: Any, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        custom_risk_for_leverage_setting(leverage, M_1_3, MAX_LEVERAGE)
+
+
+@pytest.mark.parametrize("max_leverage", [0, -5, 10.5, "25", True])
+def test_setting_rejects_a_max_leverage_that_is_not_a_positive_whole_number(max_leverage: Any) -> None:
+    with pytest.raises(ValueError, match="max_leverage"):
+        custom_risk_for_leverage_setting(10, M_1_3, max_leverage)
+
+
+@pytest.mark.parametrize(
+    "leverage,hundredths,wire",
+    [
+        (10, 1000, "10"),
+        ("10", 1000, "10"),
+        ("010", 1000, "10"),
+        ("10.00", 1000, "10"),
+        ("5.3", 530, "5.3"),
+        ("5.30", 530, "5.3"),
+        ("5.34", 534, "5.34"),
+        ("5.04", 504, "5.04"),
+        ("1.01", 101, "1.01"),
+        ("24.99", 2499, "24.99"),
+        (Decimal("5.34"), 534, "5.34"),
+        (Decimal("5.340"), 534, "5.34"),
+        (Decimal("1E+1"), 1000, "10"),
+        (Decimal("0.5E+1"), 500, "5"),
+        # Beyond Decimal's default 28-digit context: still exact.
+        ("1234567890123456789012345678901.23", 123456789012345678901234567890123, "1234567890123456789012345678901.23"),
+    ],
+)
+def test_leverage_parses_to_hundredths_and_formats_canonically(leverage: Any, hundredths: int, wire: str) -> None:
+    assert parse_leverage(leverage) == hundredths
+    assert format_leverage(hundredths) == wire
+    assert canonical_leverage(leverage) == wire
 
 
 @pytest.mark.parametrize(
@@ -238,7 +365,7 @@ def test_payload_signs_the_server_computed_value(client: ReyaTradingClient) -> N
     assert payload == {
         "accountId": ACCOUNT_ID,
         "symbol": SYMBOL,
-        "leverage": 10,
+        "leverage": "10",
         "deadline": PINNED_DEADLINE,
         "signature": payload["signature"],
         "signerWallet": SIGNER_ADDRESS,
@@ -246,9 +373,28 @@ def test_payload_signs_the_server_computed_value(client: ReyaTradingClient) -> N
     assert recover(5_917_159_763_313_610, PINNED_DEADLINE, payload["signature"]) == SIGNER_ADDRESS
 
 
-def test_payload_at_max_leverage_signs_the_reset(client: ReyaTradingClient) -> None:
-    payload = client.build_update_leverage_payload(market(), MAX_LEVERAGE, deadline=PINNED_DEADLINE)
-    assert payload["leverage"] == MAX_LEVERAGE
+@pytest.mark.parametrize("leverage", ["5.34", Decimal("5.34"), Decimal("5.340")])
+def test_payload_signs_a_decimal_leverage_and_sends_it_as_a_string(client: ReyaTradingClient, leverage: Any) -> None:
+    payload = client.build_update_leverage_payload(market(), leverage, deadline=PINNED_DEADLINE)
+    assert payload["leverage"] == "5.34"
+    assert recover(20_750_605_855_439_162, PINNED_DEADLINE, payload["signature"]) == SIGNER_ADDRESS
+    # The generated request model takes the payload as it is sent.
+    assert UpdateLeverageRequest(**payload).to_dict()["leverage"] == "5.34"
+
+
+@pytest.mark.parametrize("leverage,wire", [("5.30", "5.3"), ("010", "10"), (Decimal("1E+1"), "10"), ("24.99", "24.99")])
+def test_payload_sends_the_canonical_leverage_string(client: ReyaTradingClient, leverage: Any, wire: str) -> None:
+    payload = client.build_update_leverage_payload(market(), leverage, deadline=PINNED_DEADLINE)
+    assert payload["leverage"] == wire
+    # The API derives customRisk from the string it receives.
+    server_custom_risk = custom_risk_for_leverage_setting(wire, M_1_3, MAX_LEVERAGE)
+    assert recover(server_custom_risk, PINNED_DEADLINE, payload["signature"]) == SIGNER_ADDRESS
+
+
+@pytest.mark.parametrize("leverage", [MAX_LEVERAGE, "25", "25.00", Decimal("25.0")])
+def test_payload_at_max_leverage_signs_the_reset(client: ReyaTradingClient, leverage: Any) -> None:
+    payload = client.build_update_leverage_payload(market(), leverage, deadline=PINNED_DEADLINE)
+    assert payload["leverage"] == "25"
     assert recover(0, PINNED_DEADLINE, payload["signature"]) == SIGNER_ADDRESS
 
 
@@ -277,7 +423,13 @@ def test_identical_inputs_sign_the_identical_payload(client: ReyaTradingClient) 
     [
         ({"leverage": 0}, "leverage"),
         ({"leverage": MAX_LEVERAGE + 1}, "leverage"),
-        ({"leverage": 2.0}, "leverage"),
+        ({"leverage": "0.99"}, "from 1 to"),
+        ({"leverage": "25.01"}, "from 1 to"),
+        ({"leverage": "5.345"}, "two decimal places"),
+        ({"leverage": "1e1"}, "plain decimal"),
+        ({"leverage": "-5"}, "plain decimal"),
+        ({"leverage": 2.0}, "float"),
+        ({"leverage": 5.34}, "float"),
         ({"deadline": OFFLINE_CLOCK_S}, "passed"),
         ({"deadline": OFFLINE_CLOCK_S + UPDATE_LEVERAGE_MAX_DEADLINE_S + 1}, "300 seconds"),
         ({"deadline": float(OFFLINE_CLOCK_S + 60)}, "deadline"),
@@ -348,18 +500,18 @@ async def test_update_leverage_posts_exactly_what_the_api_expects(client: ReyaTr
             ),
             ("POST", f"{API_URL}/updateLeverage"): (
                 200,
-                {"accountId": ACCOUNT_ID, "symbol": SYMBOL, "leverage": 10, "txHash": TX_HASH},
+                {"accountId": ACCOUNT_ID, "symbol": SYMBOL, "leverage": "5.34", "txHash": TX_HASH},
             ),
         }
     )
     with patch.object(client._api_client.rest_client, "request", sender):
-        response = await client.update_leverage(SYMBOL, 10, deadline=PINNED_DEADLINE)
+        response = await client.update_leverage(SYMBOL, "5.34", deadline=PINNED_DEADLINE)
 
     assert isinstance(response, UpdateLeverageResponse)
     assert (response.account_id, response.symbol, response.leverage, response.tx_hash) == (
         ACCOUNT_ID,
         SYMBOL,
-        10,
+        "5.34",
         TX_HASH,
     )
 
@@ -369,7 +521,7 @@ async def test_update_leverage_posts_exactly_what_the_api_expects(client: ReyaTr
     assert body == {
         "accountId": ACCOUNT_ID,
         "symbol": SYMBOL,
-        "leverage": 10,
+        "leverage": "5.34",
         "deadline": PINNED_DEADLINE,
         "signature": body["signature"],
         "signerWallet": SIGNER_ADDRESS,
@@ -377,6 +529,7 @@ async def test_update_leverage_posts_exactly_what_the_api_expects(client: ReyaTr
     # What the API does with the body: derive customRisk from its own market
     # definition (imMultiplier 1.3, maxLeverage 25) and recover the signer.
     server_custom_risk = custom_risk_for_leverage_setting(body["leverage"], M_1_3, MAX_LEVERAGE)
+    assert server_custom_risk == 20_750_605_855_439_162
     assert recover(server_custom_risk, body["deadline"], body["signature"]) == SIGNER_ADDRESS
 
 
@@ -415,17 +568,18 @@ async def test_update_leverage_rejections_surface_as_typed_request_errors(client
 
 async def test_get_leverages_reads_the_wallet_settings(client: ReyaTradingClient) -> None:
     rows = [
-        {"accountId": ACCOUNT_ID, "symbol": "BTCRUSDPERP", "leverage": 5},
-        {"accountId": ACCOUNT_ID, "symbol": SYMBOL, "leverage": 10},
+        {"accountId": ACCOUNT_ID, "symbol": "BTCRUSDPERP", "leverage": "5.34"},
+        {"accountId": ACCOUNT_ID, "symbol": SYMBOL, "leverage": "10"},
     ]
     sender = transport({("GET", f"{API_URL}/wallet/{SIGNER_ADDRESS}/leverages"): (200, rows)})
     with patch.object(client._api_client.rest_client, "request", sender):
         leverages = await client.get_leverages(account_id=ACCOUNT_ID)
 
     assert all(isinstance(row, WalletLeverage) for row in leverages)
+    # Passed through as the API's strings, never converted to float.
     assert [(row.account_id, row.symbol, row.leverage) for row in leverages] == [
-        (ACCOUNT_ID, "BTCRUSDPERP", 5),
-        (ACCOUNT_ID, SYMBOL, 10),
+        (ACCOUNT_ID, "BTCRUSDPERP", "5.34"),
+        (ACCOUNT_ID, SYMBOL, "10"),
     ]
     assert sender.await_args is not None
     method, url = sender.await_args.args
@@ -455,7 +609,36 @@ def test_market_definition_carries_the_exact_im_multiplier() -> None:
     assert definition.to_dict() == market_payload()
 
 
-def test_position_risk_carries_leverage_and_initial_margin() -> None:
+def test_update_leverage_request_takes_leverage_as_a_two_decimal_string() -> None:
+    fields: dict[str, Any] = {
+        "accountId": ACCOUNT_ID,
+        "symbol": SYMBOL,
+        "deadline": PINNED_DEADLINE,
+        "signature": "0x" + "11" * 65,
+        "signerWallet": SIGNER_ADDRESS,
+    }
+    for leverage in ("10", "5.3", "5.34"):
+        assert UpdateLeverageRequest(**fields, leverage=leverage).leverage == leverage
+    rejected: tuple[Any, ...] = ("5.345", "1e1", "-1", 10, 5.34)
+    for value in rejected:
+        with pytest.raises(ValidationError):
+            UpdateLeverageRequest(**fields, leverage=value)
+
+
+@pytest.mark.parametrize("leverage", ["10", "5.34"])
+def test_leverage_responses_carry_the_string_as_sent(leverage: str) -> None:
+    response = UpdateLeverageResponse.from_dict(
+        {"accountId": ACCOUNT_ID, "symbol": SYMBOL, "leverage": leverage, "txHash": TX_HASH}
+    )
+    assert response is not None and response.leverage == leverage
+    row = WalletLeverage.from_dict({"accountId": ACCOUNT_ID, "symbol": SYMBOL, "leverage": leverage})
+    assert row is not None and row.leverage == leverage
+    with pytest.raises(ValidationError):
+        WalletLeverage.from_dict({"accountId": ACCOUNT_ID, "symbol": SYMBOL, "leverage": 10})
+
+
+@pytest.mark.parametrize("leverage", ["10", "5.34"])
+def test_position_risk_carries_leverage_and_initial_margin(leverage: str) -> None:
     position = PositionRisk.from_dict(
         {
             "accountId": ACCOUNT_ID,
@@ -471,7 +654,7 @@ def test_position_risk_carries_leverage_and_initial_margin() -> None:
             "fundingSinceOpen": "0",
             "liquidationMarginRequirement": "40",
             "initialMarginRequirement": "200",
-            "leverage": 10,
+            "leverage": leverage,
             "liquidationPrice": None,
             "hasCorrelatedCollateral": False,
             "updatedAt": 1,
@@ -479,5 +662,5 @@ def test_position_risk_carries_leverage_and_initial_margin() -> None:
         }
     )
     assert position is not None
-    assert position.leverage == 10
+    assert position.leverage == leverage
     assert position.initial_margin_requirement == "200"
