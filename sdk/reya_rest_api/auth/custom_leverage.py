@@ -53,6 +53,11 @@ _IM_MULTIPLIER_PATTERN = re.compile(r"\d+(\.\d{1,18})?")
 # places), one rule at a time so the error names the one that failed.
 _PLAIN_DECIMAL_PATTERN = re.compile(r"[0-9]+(\.[0-9]+)?")
 
+# A `Decimal` leverage with more whole digits than this is refused before its
+# exponent is applied. It is far above any market's `maxLeverage`; the bound only
+# stops a value such as `Decimal("1E+1000000000")` from being expanded.
+_MAX_DECIMAL_WHOLE_DIGITS = 100
+
 
 def _require_whole_number(name: str, value: Any) -> None:
     # `bool` is an `int` subclass: `True` would otherwise sign leverage 1.
@@ -122,13 +127,17 @@ def parse_leverage(leverage: LeverageInput) -> int:
         # A finite Decimal has an int exponent.
         assert isinstance(exponent, int)
         coefficient = int("".join(map(str, digits)))
-        shift = exponent + LEVERAGE_DECIMALS
-        if shift >= 0:
-            hundredths = coefficient * 10**shift
-        else:
-            hundredths, remainder = divmod(coefficient, 10**-shift)
-            if remainder:
-                raise ValueError(f"leverage must have at most two decimal places (got {leverage!r})")
+        # Drop trailing zeros so the exponent alone gives the decimal places,
+        # and check the size before raising 10 to it: an exponent such as
+        # `1E-1000000000` or `1E+1000000000` must be refused, not computed.
+        while coefficient and coefficient % 10 == 0:
+            coefficient //= 10
+            exponent += 1
+        if coefficient and exponent < -LEVERAGE_DECIMALS:
+            raise ValueError(f"leverage must have at most two decimal places (got {leverage!r})")
+        if coefficient and len(str(coefficient)) + exponent > _MAX_DECIMAL_WHOLE_DIGITS:
+            raise ValueError(f"leverage is too large (got {leverage!r})")
+        hundredths = coefficient * 10 ** (exponent + LEVERAGE_DECIMALS) if coefficient else 0
         if sign:
             hundredths = -hundredths
     else:

@@ -1130,7 +1130,11 @@ class ReyaTradingClient:
         ``LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR``. Signing is deterministic,
         so two calls for the same account, market and leverage within the same
         second sign the same payload; pass a later ``deadline`` to send the same
-        update again.
+        update again. The signed value comes from the market's current
+        ``imMultiplier`` and ``maxLeverage``, so if either changes between two
+        calls the second signs a different value (the one the server now
+        derives), even with the same ``deadline``: after ``maxLeverage`` rises
+        from 25 to 50, ``25`` is a 25x setting, no longer the reset.
 
         The API responds once the update has taken effect (allow up to 60 s),
         with its ``txHash`` and the ``leverage`` now set, as the API's decimal
@@ -1140,8 +1144,9 @@ class ReyaTradingClient:
         particular:
 
         - ``LEVERAGE_UPDATE_IN_PROGRESS_ERROR``: another leverage update for the
-          account is still being applied. Retry the same signed update (call
-          again with the same ``deadline``).
+          account is still being applied. Retry the same update (call again
+          with the same ``deadline``; see above for when that signs a
+          different value).
         - ``LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR``: this signed update was
           already accepted. Check :meth:`get_leverages` for the result.
         - ``SERVICE_UNAVAILABLE_ERROR``: retry after backing off; unlike an
@@ -1154,8 +1159,16 @@ class ReyaTradingClient:
           this leverage setting.
         - ``UPDATE_LEVERAGE_OTHER_ERROR``: rejected for another reason.
         """
+        # Resolve the account before the first await, so a change to
+        # ``config.account_id`` while the market definition is fetched cannot
+        # move this update to another account.
+        resolved_account_id = account_id if account_id is not None else self.config.account_id
+        if resolved_account_id is None:
+            raise ValueError("account_id is required (pass it or set in config)")
         market = await self._fetch_perp_market_definition(symbol)
-        payload = self.build_update_leverage_payload(market, leverage, account_id=account_id, deadline=deadline)
+        payload = self.build_update_leverage_payload(
+            market, leverage, account_id=resolved_account_id, deadline=deadline
+        )
         return await self.orders.update_leverage(UpdateLeverageRequest(**payload))
 
     def build_update_leverage_payload(

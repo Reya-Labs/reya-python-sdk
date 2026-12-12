@@ -301,6 +301,8 @@ def test_setting_rejects_a_max_leverage_that_is_not_a_positive_whole_number(max_
         (Decimal("5.340"), 534, "5.34"),
         (Decimal("1E+1"), 1000, "10"),
         (Decimal("0.5E+1"), 500, "5"),
+        (Decimal("5340E-3"), 534, "5.34"),
+        (Decimal("1E+2"), 10000, "100"),
         # Beyond Decimal's default 28-digit context: still exact.
         ("1234567890123456789012345678901.23", 123456789012345678901234567890123, "1234567890123456789012345678901.23"),
     ],
@@ -309,6 +311,22 @@ def test_leverage_parses_to_hundredths_and_formats_canonically(leverage: Any, hu
     assert parse_leverage(leverage) == hundredths
     assert format_leverage(hundredths) == wire
     assert canonical_leverage(leverage) == wire
+
+
+@pytest.mark.parametrize(
+    "leverage,match",
+    [
+        (Decimal("1E-1000000000"), "two decimal places"),
+        (Decimal("5E-3"), "two decimal places"),
+        (Decimal("1E+1000000000"), "too large"),
+        (Decimal("-1E+1000000000"), "too large"),
+        (Decimal("0E+1000000000"), "at least 1"),
+        (Decimal("0E-1000000000"), "at least 1"),
+    ],
+)
+def test_a_decimal_with_an_extreme_exponent_is_refused_without_expanding_it(leverage: Decimal, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        parse_leverage(leverage)
 
 
 @pytest.mark.parametrize("hundredths", [0, 99, -100, True, 100.0])
@@ -578,6 +596,25 @@ async def test_update_leverage_posts_exactly_what_the_api_expects(client: ReyaTr
     server_custom_risk = custom_risk_for_leverage_setting(body["leverage"], M_1_3, MAX_LEVERAGE)
     assert server_custom_risk == 20_750_605_855_439_162
     assert recover(server_custom_risk, body["deadline"], body["signature"]) == SIGNER_ADDRESS
+
+
+async def test_update_leverage_keeps_the_account_configured_when_it_was_called(client: ReyaTradingClient) -> None:
+    async def request(method: str, _url: str, **_: Any) -> FakeResponse:
+        if method == "GET":
+            # Another coroutine switches the shared client's account while the
+            # market definition is being fetched.
+            client.config.account_id = 777
+            return FakeResponse(200, [market_payload()])
+        return FakeResponse(200, {"accountId": ACCOUNT_ID, "symbol": SYMBOL, "leverage": "10", "txHash": TX_HASH})
+
+    sender = AsyncMock(side_effect=request)
+    with patch.object(client._api_client.rest_client, "request", sender):
+        await client.update_leverage(SYMBOL, "10", deadline=PINNED_DEADLINE)
+
+    body = sender.await_args_list[-1].kwargs["body"]
+    assert body["accountId"] == ACCOUNT_ID
+    server_custom_risk = custom_risk_for_leverage_setting("10", M_1_3, MAX_LEVERAGE)
+    assert recover(server_custom_risk, PINNED_DEADLINE, body["signature"], account_id=ACCOUNT_ID) == SIGNER_ADDRESS
 
 
 async def test_update_leverage_refuses_a_symbol_that_is_not_a_perp_market(client: ReyaTradingClient) -> None:
