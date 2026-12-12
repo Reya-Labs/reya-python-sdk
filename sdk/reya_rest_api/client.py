@@ -1125,9 +1125,10 @@ class ReyaTradingClient:
         to now + 60 s and may be at most 300 s ahead.
 
         The signed payload carries no nonce and does not touch the order-nonce
-        counter. It is valid until its ``deadline``, and a signed update is
-        applied at most once: resending one that was already accepted returns
-        ``LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR``. Signing is deterministic,
+        counter. It is valid until its ``deadline``, and the API attempts a
+        signed update at most once: resending one it has already attempted, or
+        is still attempting, returns ``LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR``
+        whatever the outcome. Signing is deterministic,
         so two calls for the same account, market and leverage within the same
         second sign the same payload; pass a later ``deadline`` to send the same
         update again. The signed value comes from the market's current
@@ -1136,9 +1137,11 @@ class ReyaTradingClient:
         derives), even with the same ``deadline``: after ``maxLeverage`` rises
         from 25 to 50, ``25`` is a 25x setting, no longer the reset.
 
-        The API responds once the update has taken effect (allow up to 60 s),
-        with its ``txHash`` and the ``leverage`` now set, as the API's decimal
-        string (``"5.34"``). Rejections raise
+        The API responds once the update is on-chain and indexed for the
+        matching engine, which applies it within seconds after that (allow up
+        to 60 s; if indexing is delayed, the API still responds once the update
+        is on-chain). The response carries the ``txHash`` and the ``leverage``
+        now set, as the API's decimal string (``"5.34"``). Rejections raise
         ``sdk.open_api.exceptions.BadRequestException`` whose ``data`` is a
         ``RequestError``; branch on ``data.error`` (``RequestErrorCode``), in
         particular:
@@ -1147,8 +1150,10 @@ class ReyaTradingClient:
           account is still being applied. Retry the same update (call again
           with the same ``deadline``; see above for when that signs a
           different value).
-        - ``LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR``: this signed update was
-          already accepted. Check :meth:`get_leverages` for the result.
+        - ``LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR``: the API has already
+          attempted this signed update, or is still attempting it; it does not
+          say whether it succeeded. Check :meth:`get_leverages`, and sign again
+          with a later ``deadline`` to try again.
         - ``SERVICE_UNAVAILABLE_ERROR``: retry after backing off; unlike an
           order, there is no nonce to refresh.
         - ``ORDER_OUTCOME_UNKNOWN_ERROR``: the update may have been applied.
