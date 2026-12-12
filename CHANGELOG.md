@@ -21,11 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   which for a whole number is `ceil(10**54 / (imMultiplierE18**2 * leverage**2))`;
   `0` at `maxLeverage`, the reset), signs EIP-712 `SetAccountMarketCustomRisk`
   over the orders-gateway domain, and returns `UpdateLeverageResponse` once the
-  update is on-chain and indexed for the matching engine, with its `txHash`. The
-  struct carries no nonce: a signed update is valid until its deadline (at most
-  300 s ahead) and the API attempts it at most once; resending one it has
-  already attempted returns `LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR`, whatever
-  the outcome. The conversion lives in
+  update has taken effect, with its `txHash`. The struct carries no nonce: a
+  signed update is valid until its deadline (at most 300 s ahead) and is applied
+  at most once; resending an accepted one returns
+  `LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR`. The conversion lives in
   `sdk.reya_rest_api.auth.custom_leverage` (`parse_leverage`,
   `canonical_leverage`, `custom_risk_for_leverage_setting`) and the signer is
   `SignatureGenerator.sign_set_account_market_custom_risk`.
