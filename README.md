@@ -196,11 +196,11 @@ ReyaTradingClient
 │   ├── get_perp_executions()        # /v2/wallet/{address}/perpExecutions
 │   ├── get_spot_executions()        # /v2/wallet/{address}/spotExecutions
 │   ├── get_configuration()          # /v2/wallet/{address}/configuration
-│   └── get_wallet_leverages()       # /v2/wallet/{address}/leverages
+│   └── get_wallet_leverages()       # /v2/wallet/{address}/leverages (call client.get_leverages())
 ├── orders                           # Order Entry resource
 │   ├── create_order()               # /v2/createOrder (IOC, GTC, SL, TP)
 │   ├── cancel_order()               # /v2/cancelOrder
-│   └── update_leverage()            # /v2/updateLeverage
+│   └── update_leverage()            # /v2/updateLeverage (call client.update_leverage(), which signs)
 ├── markets                          # Market Data resource
 │   ├── get_perp_markets_summary()   # /v2/perpMarkets/summary
 │   ├── get_perp_market_summary()    # /v2/perpMarket/{symbol}/summary

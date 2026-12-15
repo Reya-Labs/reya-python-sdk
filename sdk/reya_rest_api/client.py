@@ -1126,8 +1126,9 @@ class ReyaTradingClient:
 
         The signed payload carries no nonce and does not touch the order-nonce
         counter. It is valid until its ``deadline``, and a signed update is
-        applied at most once: resending one that was already accepted returns
-        ``LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR``. Signing is deterministic,
+        attempted at most once: resending one the API has already attempted
+        returns ``LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR``, whether or not it
+        took effect. Signing is deterministic,
         so two calls for the same account, market and leverage within the same
         second sign the same payload; pass a later ``deadline`` to send the same
         update again. The signed value comes from the market's current
@@ -1144,11 +1145,13 @@ class ReyaTradingClient:
         particular:
 
         - ``LEVERAGE_UPDATE_IN_PROGRESS_ERROR``: another leverage update for the
-          account is still being applied. Retry the same update (call again
-          with the same ``deadline``; see above for when that signs a
-          different value).
-        - ``LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR``: this signed update was
-          already accepted. Check :meth:`get_leverages` for the result.
+          account is still being applied. Call again after a short wait: with
+          the ``deadline`` you passed, or without one (a new deadline is signed).
+        - ``LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR``: the API has already
+          attempted this signed update; it may or may not have taken effect
+          (for example, it may have been refused for margin). Check
+          :meth:`get_leverages` for the result; to try again, call with a later
+          ``deadline`` or none.
         - ``SERVICE_UNAVAILABLE_ERROR``: retry after backing off; unlike an
           order, there is no nonce to refresh.
         - ``ORDER_OUTCOME_UNKNOWN_ERROR``: the update may have been applied.
