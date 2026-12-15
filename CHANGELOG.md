@@ -6,6 +6,66 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Custom leverage (RET-299), regenerated from the specs `3.7.21`
+  (Reya-Labs/reya-api-specs#135, with #144's leverage of up to two decimal
+  places), which include the releases `3.7.17` to `3.7.20`.
+  `ReyaTradingClient.update_leverage(symbol, leverage)` sets an account's
+  leverage on one perp market through `POST /v2/updateLeverage`. Leverage has at
+  most two decimal places (`10`, `"5.3"`, `"5.34"`) and is taken as an `int`, a
+  `str` or a `decimal.Decimal`; a `float` is refused, as is a string with a
+  leading zero, a value with more decimal places or one outside 1 to the
+  market's `maxLeverage` (each a `ValueError` naming the rule). It is sent as the canonical decimal string (`"5.30"` goes as
+  `"5.3"`). The client fetches the market's current definition, converts the
+  leverage into the signed `customRisk`
+  (`ceil(10**58 / (imMultiplierE18**2 * (100 * leverage)**2))`, integers only,
+  which for a whole number is `ceil(10**54 / (imMultiplierE18**2 * leverage**2))`;
+  `0` at `maxLeverage`, the reset), signs EIP-712 `SetAccountMarketCustomRisk`
+  over the orders-gateway domain, and returns `UpdateLeverageResponse` once the
+  update has taken effect, with its `txHash`. The struct carries no nonce: a
+  signed update is valid until its deadline (at most 300 s ahead) and is applied
+  at most once; resending an accepted one returns
+  `LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR`. The conversion lives in
+  `sdk.reya_rest_api.auth.custom_leverage` (`parse_leverage`,
+  `canonical_leverage`, `custom_risk_for_leverage_setting`) and the signer is
+  `SignatureGenerator.sign_set_account_market_custom_risk`.
+  `ReyaTradingClient.get_leverages()` reads `GET /v2/wallet/{address}/leverages`
+  as `WalletLeverage` rows. `MarketDefinition` gains the exact, required
+  `imMultiplier`; `PositionRisk` gains `leverage` and `initialMarginRequirement`.
+  `leverage` in `UpdateLeverageResponse`, `WalletLeverage` and `PositionRisk`
+  (REST and WebSocket) is the API's decimal string, passed through unconverted.
+  `RequestErrorCode` gains `LEVERAGE_UPDATE_ALREADY_SUBMITTED_ERROR`,
+  `LEVERAGE_UPDATE_IN_PROGRESS_ERROR`,
+  `LEVERAGE_NOT_ALLOWED_ERROR` and `UPDATE_LEVERAGE_OTHER_ERROR`. The jump from
+  specs `3.7.3` also regenerates the intervening releases into the generated
+  packages only (no new high-level client methods or socket resources): the
+  account summaries, position risk, funding payments and funding-rate history
+  endpoints; candle volumes and trade counts; the `PARTIAL_FILL` cancel reason;
+  fee tiers earned on `volume` over `lookbackWindowSeconds`; `3.7.17`'s
+  `RequestErrorCode.MODIFY_ALREADY_HELD_ERROR` (REST and order-entry WebSocket),
+  returned while an earlier modification of the same order is still delayed
+  before it reaches the book, with that release's self-trade-prevention wording
+  (the resting order is cancelled, not the incoming one) in the generated
+  docstrings; `3.7.18`'s optional `PerpExecution.markPrice`; `3.7.19`'s optional
+  `postOnlyMode` (`REJECT` or `SLIDE`) on create and modify order requests and on
+  `Order` (REST and order-entry WebSocket), with the matching
+  `POST_ONLY_WOULD_CROSS_ERROR` wording; `3.7.20`'s `PositionRisk` wording (the
+  liquidation price moves collateral that tracks the market with the mark); and
+  WebSocket models
+  for account summaries, position risk, candles, wallet fills and disconnect
+  notices. Those WebSocket models accept `null` in the fields the specs mark
+  `nullable: true` (`AccountSummary.initialMarginRatio`,
+  `liquidationMarginRatio` and `pricesUpdatedAt`; `PositionRisk.liquidationPrice`),
+  which stay required: Modelina ignores the keyword, so
+  `scripts/postprocess-nullable-fields.py` restores it from the shared schema
+  after each WebSocket generation.
+  Release order: publish this version only once the API with custom leverage
+  (reya-off-chain-monorepo#3578), taking and returning leverage as a decimal
+  string, is live on every environment the SDK targets, because
+  `MarketDefinition.im_multiplier` and `PositionRisk.leverage` /
+  `initial_margin_requirement` are required and `start()` fails against an older
+  API, and an API that still returns whole-number leverage fails to parse.
+  `CreateOrderResponse` and `ModifyOrderResponse` also require `limit_px` (specs
+  `3.7.19`), which that API returns.
 - Strategy examples in `examples/strategies/`: `mark_feed.py`, a reconnecting,
   staleness-aware mark-price feed on the market-summary channel (a mark older than
   10 s counts as stale), and `price_cross_entry.py`, which enters once with an IOC

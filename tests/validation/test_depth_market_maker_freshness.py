@@ -33,6 +33,7 @@ def _perp_state() -> Any:
         min_order_qty=Decimal("0.0001"),
         qty_step_size=Decimal("0.0001"),
         max_leverage=20,
+        leverage=Decimal("20"),
     )
     return state
 
@@ -87,6 +88,13 @@ class _PerpRestClient:
     async def get_account_balances(self) -> list[Any]:
         return [SimpleNamespace(account_id=10, asset="RUSD", real_balance="750")]
 
+    async def get_leverages(self, account_id: int | None = None) -> list[Any]:
+        assert account_id == 10
+        return [
+            SimpleNamespace(account_id=10, symbol="ETHRUSDPERP", leverage="3"),
+            SimpleNamespace(account_id=10, symbol="BTCRUSDPERP", leverage="5.34"),
+        ]
+
     async def get_open_orders(self) -> list[Any]:
         return [
             SimpleNamespace(
@@ -112,6 +120,19 @@ async def test_perp_rest_refresh_recovers_price_balance_and_orders(monkeypatch: 
     assert state.price_age_seconds(now_monotonic=55.0) == 5.0
     assert state.collateral_balance == Decimal("750")
     assert state.open_orders["perp-order"].qty == Decimal("0.003")
+    assert state.market_params.leverage == Decimal("5.34")
+
+
+def test_perp_margin_sizing_uses_the_account_leverage_setting() -> None:
+    state = _perp_state()
+    state.market_params.leverage = Decimal("5")
+    order = PERP_MM.OpenOrder(order_id="o", price=Decimal("100"), qty=Decimal("0.2"), is_buy=True)
+
+    # $20 notional at a 5x setting needs $4, not the $1 a 20x maximum implies.
+    assert PERP_MM.required_margin(order.price, order.qty, state.market_params.leverage) == Decimal("4")
+    assert PERP_MM.compute_available_margin(Decimal("100"), [order], state.market_params) == (
+        Decimal("100") * PERP_MM.COLLATERAL_BUDGET_FRACTION - Decimal("4")
+    )
 
 
 class _SpotMarkets:

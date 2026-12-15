@@ -4,6 +4,7 @@ from pydantic import model_serializer, model_validator, BaseModel, Field
 from sdk.async_api.side import Side
 from sdk.async_api.order_type import OrderType
 from sdk.async_api.time_in_force import TimeInForce
+from sdk.async_api.post_only_mode import PostOnlyMode
 from sdk.async_api.order_status import OrderStatus
 from sdk.async_api.cancel_reason import CancelReason
 class Order(BaseModel): 
@@ -21,13 +22,15 @@ class Order(BaseModel):
   fill_count: Optional[int] = Field(default=None, alias='''fillCount''')
   side: Side = Field(description='''Order side (B = Buy/Bid, A = Ask/Sell)''')
   limit_px: str = Field(alias='''limitPx''')
+  signed_limit_px: Optional[str] = Field(default=None, alias='''signedLimitPx''')
   order_type: OrderType = Field(description='''Order type aligned with the on-chain `OrderDetails.orderType` enum: LIMIT = limit order, STOP_LOSS = stop-loss trigger order, TAKE_PROFIT = take-profit trigger order.''', alias='''orderType''')
   trigger_px: Optional[str] = Field(default=None, alias='''triggerPx''')
   triggered: Optional[bool] = Field(description='''For protective stops, false means armed and true means fired; never true for LIMIT orders. Fired children are cancel-only. Omitted on orderHistory, where absence means unknown: use openOrders or walletOrderChanges to distinguish phases. On those two surfaces, omission on older deployments can be treated as false. See POST /v2/createOrder for firing and child-order behavior.''', default=None)
   time_in_force: Optional[TimeInForce] = Field(description='''Order time in force (IOC = Immediate or Cancel, GTC = Good Till Cancel, GTT = Good Till Time)''', default=None, alias='''timeInForce''')
   expires_after: Optional[int] = Field(default=None, alias='''expiresAfter''')
   reduce_only: Optional[bool] = Field(description='''Whether this is a reduce-only order, exclusively used for LIMIT IOC orders. `STOP_LOSS` / `TAKE_PROFIT` orders and the children they fire into are reduce-only by construction — they close the position and can never open one — yet still report `false` here, because this field mirrors the signed on-chain `OrderDetails.reduceOnly`. Do not read `false` on a stop as permission to open a position.''', default=None, alias='''reduceOnly''')
-  post_only: Optional[bool] = Field(description='''Whether this is a post-only (maker-only) order. Mirrors `CreateOrderRequest.postOnly`; updated by `modifyOrder`.''', default=None, alias='''postOnly''')
+  post_only: Optional[bool] = Field(description='''Whether this is a post-only (maker-only) order. Mirrors `CreateOrderRequest.postOnly`; updated by `modifyOrder`. See `postOnlyMode` for how a crossing post-only order is handled.''', default=None, alias='''postOnly''')
+  post_only_mode: Optional[PostOnlyMode] = Field(description='''How a post-only order that would cross the book is handled. `REJECT` (default) rejects it with `POST_ONLY_WOULD_CROSS_ERROR`. `SLIDE` rests it one tick away from the best opposite price, on its own side, instead, when it can be repriced; otherwise it is rejected the same way. See POST /v2/createOrder, Post-only orders.''', default=None, alias='''postOnlyMode''')
   status: OrderStatus = Field(description='''OPEN includes partially filled resting orders, armed protective stops, and their resting children. FILLED and CANCELLED are terminal states. Use Order.triggered to distinguish armed stops from fired children. Requests rejected before order creation return errors, not order-status rows.''')
   created_at: int = Field(alias='''createdAt''')
   last_update_at: int = Field(alias='''lastUpdateAt''')
@@ -53,13 +56,13 @@ class Order(BaseModel):
     if not isinstance(data, dict):
       data = data.model_dump()
     json_properties = list(data.keys())
-    known_object_properties = ['exchange_id', 'symbol', 'account_id', 'order_id', 'sequence_number', 'client_order_id', 'qty', 'exec_qty', 'cum_qty', 'avg_fill_px', 'first_fill_id', 'fill_count', 'side', 'limit_px', 'order_type', 'trigger_px', 'triggered', 'time_in_force', 'expires_after', 'reduce_only', 'post_only', 'status', 'created_at', 'last_update_at', 'cancel_reason', 'cancel_reason_message', 'additional_properties']
+    known_object_properties = ['exchange_id', 'symbol', 'account_id', 'order_id', 'sequence_number', 'client_order_id', 'qty', 'exec_qty', 'cum_qty', 'avg_fill_px', 'first_fill_id', 'fill_count', 'side', 'limit_px', 'signed_limit_px', 'order_type', 'trigger_px', 'triggered', 'time_in_force', 'expires_after', 'reduce_only', 'post_only', 'post_only_mode', 'status', 'created_at', 'last_update_at', 'cancel_reason', 'cancel_reason_message', 'additional_properties']
     unknown_object_properties = [element for element in json_properties if element not in known_object_properties]
     # Ignore attempts that validate regular models, only when unknown input is used we add unwrap extensions
     if len(unknown_object_properties) == 0: 
       return data
   
-    known_json_properties = ['exchangeId', 'symbol', 'accountId', 'orderId', 'sequenceNumber', 'clientOrderId', 'qty', 'execQty', 'cumQty', 'avgFillPx', 'firstFillId', 'fillCount', 'side', 'limitPx', 'orderType', 'triggerPx', 'triggered', 'timeInForce', 'expiresAfter', 'reduceOnly', 'postOnly', 'status', 'createdAt', 'lastUpdateAt', 'cancelReason', 'cancelReasonMessage', 'additionalProperties']
+    known_json_properties = ['exchangeId', 'symbol', 'accountId', 'orderId', 'sequenceNumber', 'clientOrderId', 'qty', 'execQty', 'cumQty', 'avgFillPx', 'firstFillId', 'fillCount', 'side', 'limitPx', 'signedLimitPx', 'orderType', 'triggerPx', 'triggered', 'timeInForce', 'expiresAfter', 'reduceOnly', 'postOnly', 'postOnlyMode', 'status', 'createdAt', 'lastUpdateAt', 'cancelReason', 'cancelReasonMessage', 'additionalProperties']
     additional_properties = data.get('additional_properties', {})
     for obj_key in unknown_object_properties:
       if not known_json_properties.__contains__(obj_key):
