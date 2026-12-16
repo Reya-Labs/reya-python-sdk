@@ -123,9 +123,7 @@ def test_non_rpi_create_omits_the_field(client: ReyaTradingClient, rpi: Any) -> 
 
 
 def test_create_rpi_default_is_unset() -> None:
-    params = LimitOrderParameters(
-        symbol=PERP_SYMBOL, is_buy=True, limit_px="1", qty="1", time_in_force=TimeInForce.GTC
-    )
+    params = LimitOrderParameters(symbol=PERP_SYMBOL, is_buy=True, limit_px="1", qty="1", time_in_force=TimeInForce.GTC)
     assert params.rpi is None
 
 
@@ -259,6 +257,7 @@ def test_rest_create_request_model_round_trips_rpi(client: ReyaTradingClient) ->
 def test_rest_modify_request_model_round_trips_rpi(client: ReyaTradingClient) -> None:
     payload, _ = client.build_modify_order_payload(_modify())
     body = ModifyOrderRequest(LimitModifyOrderRequest(**payload)).to_dict()
+    assert isinstance(body, dict)
     assert body["rpi"] is True
 
 

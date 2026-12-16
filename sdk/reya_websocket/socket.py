@@ -20,6 +20,7 @@ from sdk.async_api.account_balance_update_payload import AccountBalanceUpdatePay
 from sdk.async_api.account_update_payload import AccountUpdatePayload
 from sdk.async_api.asset_oracle_prices_update_payload import AssetOraclePricesUpdatePayload
 from sdk.async_api.error_message_payload import ErrorMessagePayload
+from sdk.async_api.market_depth_rpi_update_payload import MarketDepthRpiUpdatePayload
 from sdk.async_api.market_depth_update_payload import MarketDepthUpdatePayload
 from sdk.async_api.market_execution_bust_update_payload import MarketExecutionBustUpdatePayload
 from sdk.async_api.market_perp_execution_update_payload import MarketPerpExecutionUpdatePayload
@@ -67,6 +68,7 @@ WebSocketMessage = Union[
     MarketSpotExecutionUpdatePayload,  # /v2/market/{symbol}/spotExecutions
     MarketExecutionBustUpdatePayload,  # /v2/market/{symbol}/executionBusts
     MarketDepthUpdatePayload,  # /v2/market/{symbol}/depth
+    MarketDepthRpiUpdatePayload,  # /v2/market/{symbol}/depthRpi
     # Wallet channels
     PositionUpdatePayload,  # /v2/wallet/{address}/positions
     OrderChangeUpdatePayload,  # /v2/wallet/{address}/orderChanges
@@ -216,6 +218,8 @@ class ReyaSocket(WebSocketApp):
                 return MarketExecutionBustUpdatePayload
             elif channel.endswith("/depth"):
                 return MarketDepthUpdatePayload
+            elif channel.endswith("/depthRpi"):
+                return MarketDepthRpiUpdatePayload
         elif "/v2/spotMarket/" in channel and channel.endswith("/summary"):
             return SpotMarketSummaryUpdatePayload
         elif "/v2/wallet/" in channel:

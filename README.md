@@ -28,6 +28,7 @@ This ensures the SDK version always reflects compatibility with the underlying A
 
 - **Order Entry Resource**
     - Create orders via `/v2/createOrder` (IOC, GTC, SL, TP)
+    - Place RPI (Retail Price Improvement) quotes with `rpi=True` on a post-only GTC/GTT limit order (market-maker accounts, perp markets with `rpiEnabled`)
     - Cancel orders via `/v2/cancelOrder`
     - Set a perp market's leverage (up to two decimal places, e.g. `"5.34"`) via `/v2/updateLeverage`
 
@@ -37,6 +38,7 @@ This ensures the SDK version always reflects compatibility with the underlying A
     - Get all spot markets summary via `/v2/spotMarkets/summary`
     - Get spot market summary via `/v2/spotMarket/{symbol}/summary`
     - Get market perpetual executions via `/v2/market/{symbol}/perpExecutions`
+    - Get the RPI depth view (public plus RPI book, with each level's RPI part) via `/v2/market/{symbol}/depthRpi`
     - Get historical candles via `/v2/candleHistory/{symbol}/{resolution}`
 
 - **Reference Data Resource**
@@ -56,6 +58,7 @@ This ensures the SDK version always reflects compatibility with the underlying A
     - Subscribe to all spot markets summary via `/v2/spotMarkets/summary`
     - Subscribe to specific spot market summary via `/v2/spotMarket/{symbol}/summary`
     - Monitor market perpetual executions via `/v2/market/{symbol}/perpExecutions`
+    - Watch the RPI depth view via `/v2/market/{symbol}/depthRpi` (`ws.market.depth_rpi(symbol)`)
 
 - **Wallet Resources**
     - Track wallet positions via `/v2/wallet/{address}/positions`
@@ -207,6 +210,7 @@ ReyaTradingClient
 │   ├── get_spot_markets_summary()   # /v2/spotMarkets/summary
 │   ├── get_spot_market_summary()    # /v2/spotMarket/{symbol}/summary
 │   ├── get_market_perp_executions() # /v2/market/{symbol}/perpExecutions
+│   ├── get_market_depth_rpi()       # /v2/market/{symbol}/depthRpi
 │   ├── get_candles()                # /v2/candleHistory/{symbol}/{resolution}
 │   └── get_asset_oracle_prices()    # /v2/assetOraclePrices
 ├── reference                        # Reference Data resource
@@ -235,7 +239,10 @@ ReyaSocket
 │   ├── spot_summary(symbol)            # /v2/spotMarket/{symbol}/summary
 │   │   ├── subscribe()
 │   │   └── unsubscribe()
-│   └── market_perp_executions(symbol)  # /v2/market/{symbol}/perpExecutions
+│   ├── market_perp_executions(symbol)  # /v2/market/{symbol}/perpExecutions
+│   │   ├── subscribe()
+│   │   └── unsubscribe()
+│   └── depth_rpi(symbol)               # /v2/market/{symbol}/depthRpi
 │       ├── subscribe()
 │       └── unsubscribe()
 ├── wallet
@@ -288,6 +295,7 @@ The repository includes example scripts demonstrating how to use the SDK:
     - `examples/rest_api/assets_example.py` - Retrieving assets information
     - `examples/rest_api/prices_example.py` - Getting price information
     - `examples/rest_api/order_entry.py` - Creating various order types
+    - `examples/rest_api/perps/rpi_maker_example.py` - Placing, modifying and cancelling an RPI quote and watching the RPI depth view (dry run unless `--live`)
     - `examples/rest_api/account_info.py` - Getting open orders for a wallet
 
 - **WebSocket Data Feed Examples**

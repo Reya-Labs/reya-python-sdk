@@ -6,6 +6,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- RPI (Retail Price Improvement) orders (PRO-1439), regenerated from the specs
+  `3.8.0` (Reya-Labs/reya-api-specs `feat/rpi-orders`); the SDK version is
+  `3.8.0.0`. An RPI order is a post-only quote that rests in the market's
+  separate RPI book, where only RPI-eligible takers can trade against it; it is
+  not in the public depth or best bid/offer. `LimitOrderParameters.rpi=True`
+  places one through `create_limit_order` (REST) or
+  `ReyaWsExecClient.create_limit_order` (order-entry WebSocket), and
+  `ModifyOrderParameters.rpi` restates it on `modify_order`: `rpi` is immutable
+  and an omitted one means `False`, so a modification of an RPI order must pass
+  `rpi=True` (otherwise the API answers `INPUT_VALIDATION_ERROR` and leaves the
+  order unchanged). The client refuses, before signing and before a nonce is
+  claimed, an `rpi` that is not a `bool` and an RPI order that is not a
+  post-only (`post_only=True`) GTC or GTT order, is reduce-only, or is on a spot
+  market; a TP/SL modify may leave `rpi` unset or `False` but not `True`. The
+  SDK never sends `postOnlyMode`, so RPI orders get the required `REJECT`
+  behaviour. `rpi` is sent only when `True` and is not part of the EIP-712
+  `OrderDetails`: the signature is the same with and without it
+  (`tests/parity/test_rpi_signature_parity.py` pins the TS golden vectors).
+  Whether the account may place RPI orders (`RPI_NOT_PERMITTED_ERROR`) and
+  whether the market has them on (`RPI_MARKET_DISABLED_ERROR`) is the API's
+  call; `INVALID_RPI_ERROR` covers a wrong shape. Read side: `Order.rpi` (REST
+  and WebSocket), `Fill.isRpi` and `PerpExecution.isRpi` (best effort),
+  `Account.rpiEligible` and `rpiIneligibleReason` (`MARKET_MAKER`,
+  `RATE_LIMIT_PROFILE`, `MARKOUT`, `OPS`; a future reason parses as `UNKNOWN`)
+  on `GET /v2/wallet/{address}/accounts`, `MarketDefinition.rpiEnabled`, and
+  the cancel reason `RPI_DISABLED`. The RPI depth view (the public book merged
+  with the RPI book; each `RpiLevel` has `qty`, the total, and `rpiQty`, the RPI
+  part; crossed RPI levels hidden) is `client.markets.get_market_depth_rpi(symbol,
+  limit=...)` (`GET /v2/market/{symbol}/depthRpi`, `DepthRpiSnapshot`; `limit`
+  is keyword-only like `get_market_depth`) and the WebSocket channel
+  `/v2/market/{symbol}/depthRpi` via `ws.market.depth_rpi(symbol)`
+  (`MarketDepthRpiUpdatePayload` frames; the subscribe confirmation's
+  `contents` is a `DepthRpiSnapshot`). Example:
+  `examples/rest_api/perps/rpi_maker_example.py` (dry run unless `--live`).
+  mypy no longer type-checks the `specs` submodule's own scripts.
 - Custom leverage (RET-299), regenerated from the specs `3.7.21`
   (Reya-Labs/reya-api-specs#135, with #144's leverage of up to two decimal
   places), which include the releases `3.7.17` to `3.7.20`.
