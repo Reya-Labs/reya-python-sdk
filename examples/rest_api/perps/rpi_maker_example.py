@@ -40,8 +40,6 @@ Usage:
 
 from __future__ import annotations
 
-from typing import Optional
-
 import argparse
 import asyncio
 import logging
@@ -97,7 +95,7 @@ class RpiDepthView:
                     else:
                         side[px] = (qty, Decimal(lvl.rpi_qty))
 
-    def top(self) -> tuple[Optional[tuple[Decimal, Decimal, Decimal]], Optional[tuple[Decimal, Decimal, Decimal]]]:
+    def top(self) -> tuple[tuple[Decimal, Decimal, Decimal] | None, tuple[Decimal, Decimal, Decimal] | None]:
         """Best bid and best ask as ``(px, qty, rpiQty)``, or None for an empty side."""
         with self._lock:
             bid = max(self.bids) if self.bids else None
@@ -108,15 +106,15 @@ class RpiDepthView:
             )
 
 
-def best_public_bid(levels: list) -> Optional[Decimal]:
+def best_public_bid(levels: list) -> Decimal | None:
     """Highest bid price that holds public quantity (``qty - rpiQty > 0``)."""
     prices = [Decimal(lvl.px) for lvl in levels if Decimal(lvl.qty) - Decimal(lvl.rpi_qty) > 0]
     return max(prices) if prices else None
 
 
 def choose_rpi_bid_price(
-    public_best_bid: Optional[Decimal], best_ask: Optional[Decimal], tick: Decimal, improve_ticks: int
-) -> Optional[Decimal]:
+    public_best_bid: Decimal | None, best_ask: Decimal | None, tick: Decimal, improve_ticks: int
+) -> Decimal | None:
     """An RPI bid that improves the public best bid without crossing or locking.
 
     ``best_ask`` is the lowest ask of the ``depthRpi`` view, which merges the

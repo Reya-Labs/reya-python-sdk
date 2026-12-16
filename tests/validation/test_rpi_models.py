@@ -390,9 +390,7 @@ def test_example_best_public_bid_skips_rpi_only_levels() -> None:
         ("2500.00", None, 1, None),
     ],
 )
-def test_example_rpi_bid_never_crosses_or_locks(
-    public_bid: Any, best_ask: Any, improve: int, expected: Any
-) -> None:
+def test_example_rpi_bid_never_crosses_or_locks(public_bid: Any, best_ask: Any, improve: int, expected: Any) -> None:
     price = choose_rpi_bid_price(
         Decimal(public_bid) if public_bid else None,
         Decimal(best_ask) if best_ask else None,
