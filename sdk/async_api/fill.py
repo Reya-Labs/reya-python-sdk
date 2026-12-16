@@ -15,6 +15,7 @@ class Fill(BaseModel):
   price: str = Field()
   taker_fee: Optional[str] = Field(default=None, alias='''takerFee''')
   timestamp: int = Field()
+  is_rpi: Optional[bool] = Field(description='''`true` when the maker order was an RPI order, so the taker traded against RPI liquidity (see POST /v2/createOrder, RPI orders). `false` or absent otherwise.''', default=None, alias='''isRpi''')
   additional_properties: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
   @model_serializer(mode='wrap')
@@ -35,13 +36,13 @@ class Fill(BaseModel):
     if not isinstance(data, dict):
       data = data.model_dump()
     json_properties = list(data.keys())
-    known_object_properties = ['exchange_id', 'symbol', 'fill_id', 'taker_account_id', 'maker_account_id', 'taker_order_id', 'maker_order_id', 'side', 'qty', 'price', 'taker_fee', 'timestamp', 'additional_properties']
+    known_object_properties = ['exchange_id', 'symbol', 'fill_id', 'taker_account_id', 'maker_account_id', 'taker_order_id', 'maker_order_id', 'side', 'qty', 'price', 'taker_fee', 'timestamp', 'is_rpi', 'additional_properties']
     unknown_object_properties = [element for element in json_properties if element not in known_object_properties]
     # Ignore attempts that validate regular models, only when unknown input is used we add unwrap extensions
     if len(unknown_object_properties) == 0: 
       return data
   
-    known_json_properties = ['exchangeId', 'symbol', 'fillId', 'takerAccountId', 'makerAccountId', 'takerOrderId', 'makerOrderId', 'side', 'qty', 'price', 'takerFee', 'timestamp', 'additionalProperties']
+    known_json_properties = ['exchangeId', 'symbol', 'fillId', 'takerAccountId', 'makerAccountId', 'takerOrderId', 'makerOrderId', 'side', 'qty', 'price', 'takerFee', 'timestamp', 'isRpi', 'additionalProperties']
     additional_properties = data.get('additional_properties', {})
     for obj_key in unknown_object_properties:
       if not known_json_properties.__contains__(obj_key):

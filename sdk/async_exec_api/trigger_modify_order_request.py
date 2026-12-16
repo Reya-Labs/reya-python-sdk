@@ -3,6 +3,7 @@ from typing import Any, Dict, Optional
 from pydantic import field_validator, model_serializer, model_validator, BaseModel, Field
 from sdk.async_exec_api.time_in_force import TimeInForce
 from sdk.async_exec_api.trigger_order_type import TriggerOrderType
+from sdk.async_exec_api.anonymous_schema69 import AnonymousSchema69
 class TriggerModifyOrderRequest(BaseModel): 
   order_id: Optional[str] = Field(description='''Reya-assigned order ID of the order to modify. If present, this is the canonical lookup key; `clientOrderId`, when also present, restates the resting order's immutable client id.''', default=None, alias='''orderId''')
   client_order_id: Optional[str] = Field(description='''Restated client-provided order ID, as a decimal string (`uint64`). Used as the lookup key only when `orderId` is absent, and then it must be non-zero. If `orderId` is present, this field restates the resting order's immutable client id for signing; omit it when the resting order has no client id. Do not send a placeholder value. The modification cannot assign a new `clientOrderId`.''', default=None, alias='''clientOrderId''')
@@ -23,6 +24,7 @@ class TriggerModifyOrderRequest(BaseModel):
   reduce_only: Optional[Any] = Field(description='''Must be omitted for TP/SL, including false. The signed value is reconstructed as false.''', default=None, alias='''reduceOnly''')
   post_only: Optional[Any] = Field(description='''Must be omitted for TP/SL, including false. The signed value is reconstructed as false.''', default=None, alias='''postOnly''')
   post_only_mode: Optional[Any] = Field(description='''Must be omitted for TP/SL: `postOnlyMode` requires `postOnly: true`.''', default=None, alias='''postOnlyMode''')
+  rpi: Optional[AnonymousSchema69] = Field(description='''Omit for TP/SL, or send `false`: a protective stop is never an RPI order.''', default=None)
   additional_properties: Optional[dict[str, Any]] = Field(default=None, exclude=True)
 
   @model_serializer(mode='wrap')
@@ -43,13 +45,13 @@ class TriggerModifyOrderRequest(BaseModel):
     if not isinstance(data, dict):
       data = data.model_dump()
     json_properties = list(data.keys())
-    known_object_properties = ['order_id', 'client_order_id', 'symbol', 'account_id', 'exchange_id', 'is_buy', 'time_in_force', 'trigger_px', 'limit_px', 'qty', 'expires_after', 'signature', 'nonce', 'signer_wallet', 'deadline', 'order_type', 'reduce_only', 'post_only', 'post_only_mode', 'additional_properties']
+    known_object_properties = ['order_id', 'client_order_id', 'symbol', 'account_id', 'exchange_id', 'is_buy', 'time_in_force', 'trigger_px', 'limit_px', 'qty', 'expires_after', 'signature', 'nonce', 'signer_wallet', 'deadline', 'order_type', 'reduce_only', 'post_only', 'post_only_mode', 'rpi', 'additional_properties']
     unknown_object_properties = [element for element in json_properties if element not in known_object_properties]
     # Ignore attempts that validate regular models, only when unknown input is used we add unwrap extensions
     if len(unknown_object_properties) == 0: 
       return data
   
-    known_json_properties = ['orderId', 'clientOrderId', 'symbol', 'accountId', 'exchangeId', 'isBuy', 'timeInForce', 'triggerPx', 'limitPx', 'qty', 'expiresAfter', 'signature', 'nonce', 'signerWallet', 'deadline', 'orderType', 'reduceOnly', 'postOnly', 'postOnlyMode', 'additionalProperties']
+    known_json_properties = ['orderId', 'clientOrderId', 'symbol', 'accountId', 'exchangeId', 'isBuy', 'timeInForce', 'triggerPx', 'limitPx', 'qty', 'expiresAfter', 'signature', 'nonce', 'signerWallet', 'deadline', 'orderType', 'reduceOnly', 'postOnly', 'postOnlyMode', 'rpi', 'additionalProperties']
     additional_properties = data.get('additional_properties', {})
     for obj_key in unknown_object_properties:
       if not known_json_properties.__contains__(obj_key):

@@ -1,6 +1,6 @@
 [project]
 name = "reya-python-sdk"
-version = "3.7.21.0"
+version = "3.8.0.0"
 description = "SDK for interacting with Reya Labs APIs"
 authors = [
     {name = "Reya Labs"}
@@ -91,7 +91,7 @@ python_version = "3.10"
 pretty = true
 show_traceback = true
 color_output = true
-exclude = ["sdk/async_api/", "sdk/async_exec_api/"]
+exclude = ["sdk/async_api/", "sdk/async_exec_api/", "specs/"]
 
 allow_redefinition = false
 check_untyped_defs = true

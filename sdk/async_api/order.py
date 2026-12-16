@@ -31,6 +31,7 @@ class Order(BaseModel):
   reduce_only: Optional[bool] = Field(description='''Whether this is a reduce-only order, exclusively used for LIMIT IOC orders. `STOP_LOSS` / `TAKE_PROFIT` orders and the children they fire into are reduce-only by construction — they close the position and can never open one — yet still report `false` here, because this field mirrors the signed on-chain `OrderDetails.reduceOnly`. Do not read `false` on a stop as permission to open a position.''', default=None, alias='''reduceOnly''')
   post_only: Optional[bool] = Field(description='''Whether this is a post-only (maker-only) order. Mirrors `CreateOrderRequest.postOnly`; updated by `modifyOrder`. See `postOnlyMode` for how a crossing post-only order is handled.''', default=None, alias='''postOnly''')
   post_only_mode: Optional[PostOnlyMode] = Field(description='''How a post-only order that would cross the book is handled. `REJECT` (default) rejects it with `POST_ONLY_WOULD_CROSS_ERROR`. `SLIDE` rests it one tick away from the best opposite price, on its own side, instead, when it can be repriced; otherwise it is rejected the same way. See POST /v2/createOrder, Post-only orders.''', default=None, alias='''postOnlyMode''')
+  rpi: Optional[bool] = Field(description='''Whether this is an RPI (Retail Price Improvement) order: a post-only quote in the market's separate RPI book that only RPI-eligible takers can trade against. Set when the order is created and never changed by `modifyOrder`. Absent means `false`; `orderHistory` rows written before this field existed omit it. See POST /v2/createOrder, RPI orders.''', default=None)
   status: OrderStatus = Field(description='''OPEN includes partially filled resting orders, armed protective stops, and their resting children. FILLED and CANCELLED are terminal states. Use Order.triggered to distinguish armed stops from fired children. Requests rejected before order creation return errors, not order-status rows.''')
   created_at: int = Field(alias='''createdAt''')
   last_update_at: int = Field(alias='''lastUpdateAt''')
@@ -56,13 +57,13 @@ class Order(BaseModel):
     if not isinstance(data, dict):
       data = data.model_dump()
     json_properties = list(data.keys())
-    known_object_properties = ['exchange_id', 'symbol', 'account_id', 'order_id', 'sequence_number', 'client_order_id', 'qty', 'exec_qty', 'cum_qty', 'avg_fill_px', 'first_fill_id', 'fill_count', 'side', 'limit_px', 'signed_limit_px', 'order_type', 'trigger_px', 'triggered', 'time_in_force', 'expires_after', 'reduce_only', 'post_only', 'post_only_mode', 'status', 'created_at', 'last_update_at', 'cancel_reason', 'cancel_reason_message', 'additional_properties']
+    known_object_properties = ['exchange_id', 'symbol', 'account_id', 'order_id', 'sequence_number', 'client_order_id', 'qty', 'exec_qty', 'cum_qty', 'avg_fill_px', 'first_fill_id', 'fill_count', 'side', 'limit_px', 'signed_limit_px', 'order_type', 'trigger_px', 'triggered', 'time_in_force', 'expires_after', 'reduce_only', 'post_only', 'post_only_mode', 'rpi', 'status', 'created_at', 'last_update_at', 'cancel_reason', 'cancel_reason_message', 'additional_properties']
     unknown_object_properties = [element for element in json_properties if element not in known_object_properties]
     # Ignore attempts that validate regular models, only when unknown input is used we add unwrap extensions
     if len(unknown_object_properties) == 0: 
       return data
   
-    known_json_properties = ['exchangeId', 'symbol', 'accountId', 'orderId', 'sequenceNumber', 'clientOrderId', 'qty', 'execQty', 'cumQty', 'avgFillPx', 'firstFillId', 'fillCount', 'side', 'limitPx', 'signedLimitPx', 'orderType', 'triggerPx', 'triggered', 'timeInForce', 'expiresAfter', 'reduceOnly', 'postOnly', 'postOnlyMode', 'status', 'createdAt', 'lastUpdateAt', 'cancelReason', 'cancelReasonMessage', 'additionalProperties']
+    known_json_properties = ['exchangeId', 'symbol', 'accountId', 'orderId', 'sequenceNumber', 'clientOrderId', 'qty', 'execQty', 'cumQty', 'avgFillPx', 'firstFillId', 'fillCount', 'side', 'limitPx', 'signedLimitPx', 'orderType', 'triggerPx', 'triggered', 'timeInForce', 'expiresAfter', 'reduceOnly', 'postOnly', 'postOnlyMode', 'rpi', 'status', 'createdAt', 'lastUpdateAt', 'cancelReason', 'cancelReasonMessage', 'additionalProperties']
     additional_properties = data.get('additional_properties', {})
     for obj_key in unknown_object_properties:
       if not known_json_properties.__contains__(obj_key):

@@ -11,6 +11,11 @@ MARKET_DEPTH_METHODS = (
     "get_market_depth",
     "get_market_depth_with_http_info",
     "get_market_depth_without_preload_content",
+    # Same `limit` parameter; kept keyword-only so both depth reads share one
+    # call shape (a second positional argument is the request timeout).
+    "get_market_depth_rpi",
+    "get_market_depth_rpi_with_http_info",
+    "get_market_depth_rpi_without_preload_content",
 )
 
 UNKNOWN_MEMBER = "UNKNOWN"
@@ -28,6 +33,9 @@ OPEN_VOCABULARY_ENUMS = (
     "market_status",
     "order_status",
     "request_error_code",
+    # Why an account's taker orders cannot reach RPI liquidity; Reya can add
+    # reasons without an SDK release.
+    "rpi_ineligible_reason",
     "server_error_code",
     "tier_type",
     # Account ledger labels: the server adds a label when the chain

@@ -1,4 +1,4 @@
 from enum import Enum
 
 class AnonymousSchema112(Enum): 
-  ACCOUNT_BELOW_IM = "AccountBelowIM"
+  MARK_PRICE_STALE = "MarkPriceStale"

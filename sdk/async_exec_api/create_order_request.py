@@ -17,6 +17,7 @@ class CreateOrderRequest(BaseModel):
   reduce_only: Optional[bool] = Field(description='''Reduce-only intent. Required only for perp IOC orders. Omit this field for every other order class: perp GTC/GTT, STOP_LOSS/TAKE_PROFIT, and all spot orders. Sending the field, including `false`, for those order classes is rejected with `INPUT_VALIDATION_ERROR`. Omitted values map to `false` in the signed on-chain `OrderDetails.reduceOnly` field.''', default=None, alias='''reduceOnly''')
   post_only: Optional[bool] = Field(description='''Post-only (maker-only) intent for LIMIT GTC/GTT orders; rejected on IOC. Omit for STOP_LOSS/TAKE_PROFIT, including false: triggers sign OrderDetails.postOnly=false. A post-only LIMIT that would cross is rejected with POST_ONLY_WOULD_CROSS_ERROR unless `postOnlyMode` is `SLIDE`.''', default=None, alias='''postOnly''')
   post_only_mode: Optional[PostOnlyMode] = Field(description='''How a post-only order that would cross the book is handled. `REJECT` (default) rejects it with `POST_ONLY_WOULD_CROSS_ERROR`. `SLIDE` rests it one tick away from the best opposite price, on its own side, instead, when it can be repriced; otherwise it is rejected the same way. See POST /v2/createOrder, Post-only orders.''', default=None, alias='''postOnlyMode''')
+  rpi: Optional[bool] = Field(description='''Optional; defaults to `false`. `true` places an RPI (Retail Price Improvement) order: a post-only quote that rests in the market's separate RPI book, where only RPI-eligible takers can trade against it. RPI orders are not shown in GET /v2/market/{symbol}/depth or the best bid and offer. Only market-maker accounts may send `true` (otherwise `RPI_NOT_PERMITTED_ERROR`), and only on perp markets whose `rpiEnabled` is `true` (otherwise `RPI_MARKET_DISABLED_ERROR`). The order must be a `LIMIT` GTC or GTT order with `postOnly: true` and `postOnlyMode` omitted or `REJECT`; it cannot be reduce-only, IOC or a `STOP_LOSS`/`TAKE_PROFIT` (otherwise `INVALID_RPI_ERROR`). Not part of the signed order. See POST /v2/createOrder, RPI orders.''', default=None)
   signature: str = Field(description='''EIP-712 signature over the `Order(uint256 verifyingChainId, uint256 deadline, OrderDetails order)` envelope. See the EIP-712 signing reference in the Reya docs (https://docs.reya.xyz/developers/readme/signatures-and-nonces) for the exact typehash string and signing algorithm.''')
   nonce: str = Field(description='''Monotonically increasing per-signer nonce. Maps to on-chain `OrderDetails.nonce`.''')
   signer_wallet: str = Field(alias='''signerWallet''')
@@ -43,13 +44,13 @@ class CreateOrderRequest(BaseModel):
     if not isinstance(data, dict):
       data = data.model_dump()
     json_properties = list(data.keys())
-    known_object_properties = ['exchange_id', 'symbol', 'account_id', 'is_buy', 'limit_px', 'qty', 'order_type', 'time_in_force', 'trigger_px', 'reduce_only', 'post_only', 'post_only_mode', 'signature', 'nonce', 'signer_wallet', 'deadline', 'expires_after', 'client_order_id', 'additional_properties']
+    known_object_properties = ['exchange_id', 'symbol', 'account_id', 'is_buy', 'limit_px', 'qty', 'order_type', 'time_in_force', 'trigger_px', 'reduce_only', 'post_only', 'post_only_mode', 'rpi', 'signature', 'nonce', 'signer_wallet', 'deadline', 'expires_after', 'client_order_id', 'additional_properties']
     unknown_object_properties = [element for element in json_properties if element not in known_object_properties]
     # Ignore attempts that validate regular models, only when unknown input is used we add unwrap extensions
     if len(unknown_object_properties) == 0: 
       return data
   
-    known_json_properties = ['exchangeId', 'symbol', 'accountId', 'isBuy', 'limitPx', 'qty', 'orderType', 'timeInForce', 'triggerPx', 'reduceOnly', 'postOnly', 'postOnlyMode', 'signature', 'nonce', 'signerWallet', 'deadline', 'expiresAfter', 'clientOrderId', 'additionalProperties']
+    known_json_properties = ['exchangeId', 'symbol', 'accountId', 'isBuy', 'limitPx', 'qty', 'orderType', 'timeInForce', 'triggerPx', 'reduceOnly', 'postOnly', 'postOnlyMode', 'rpi', 'signature', 'nonce', 'signerWallet', 'deadline', 'expiresAfter', 'clientOrderId', 'additionalProperties']
     additional_properties = data.get('additional_properties', {})
     for obj_key in unknown_object_properties:
       if not known_json_properties.__contains__(obj_key):

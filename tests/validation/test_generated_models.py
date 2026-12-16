@@ -95,6 +95,9 @@ CANCEL_REASONS = {
     # The unfilled quantity was cancelled; `cumQty` (possibly zero) is what
     # filled (specs 3.7.11, PRO-345).
     "PARTIAL_FILL",
+    # A resting RPI order cancelled because RPI orders were switched off for its
+    # market (specs 3.8.0, PRO-1439).
+    "RPI_DISABLED",
 }
 
 EXECUTION_TYPES = {"ORDER_MATCH", "LIQUIDATION", "ADL", "MARKET_CLOSE"}
