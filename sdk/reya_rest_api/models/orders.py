@@ -23,6 +23,15 @@ class LimitOrderParameters:
     expires_after: Optional[int] = None
     client_order_id: Optional[int] = None
     deadline: Optional[int] = None
+    # Retail Price Improvement (RPI) quote: the order rests in the market's
+    # separate RPI book, which only RPI-eligible (retail) takers can trade
+    # against, and it never shows in the public depth. Only market-maker
+    # accounts may place one, and only on perp markets with `rpiEnabled`. An RPI
+    # order must be a post-only (`post_only=True`) GTC or GTT LIMIT that is not
+    # reduce-only. `rpi` is request intent, NOT part of the signed
+    # `OrderDetails`: the signature is identical with and without it. Sent on
+    # the wire only when True. None == not requested (treated as False).
+    rpi: Optional[bool] = None
 
 
 @dataclass(frozen=True)
@@ -58,6 +67,14 @@ class ModifyOrderParameters:
     On a trigger modify only `limit_px` and `trigger_px` move; `time_in_force`
     and `expires_after` are restated immutables, so changing the fired child's
     TIF or the shared expiry means cancelling the trigger and creating a new one.
+
+    `rpi` is a restated immutable too: pass `rpi=True` when modifying a resting
+    RPI order and leave it unset (or False) for any other order. The venue reads
+    an omitted `rpi` as False, not as the resting order's value, and refuses a
+    mismatch with the resting order (INPUT_VALIDATION_ERROR), leaving it
+    unchanged. A modified RPI order must stay a post-only LIMIT
+    (`post_only=True`). Like on create, `rpi` is not signed. TP/SL modifies
+    leave it unset or False.
     """
 
     symbol: str
@@ -74,6 +91,7 @@ class ModifyOrderParameters:
     deadline: Optional[int] = None
     nonce: Optional[int] = None
     order_type: OrderType = OrderType.LIMIT
+    rpi: Optional[bool] = None
 
 
 @dataclass(frozen=True)

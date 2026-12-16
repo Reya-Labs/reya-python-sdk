@@ -26,6 +26,7 @@ class MarketResource:
         self._market_spot_executions = MarketSpotExecutionsResource(socket)
         self._market_execution_busts = MarketExecutionBustsResource(socket)
         self._market_depth = MarketDepthResource(socket)
+        self._market_depth_rpi = MarketDepthRpiResource(socket)
 
     @property
     def all_markets_summary(self) -> "AllMarketsSummaryResource":
@@ -105,6 +106,22 @@ class MarketResource:
             A subscription object for the specified market depth.
         """
         return self._market_depth.for_symbol(symbol)
+
+    def depth_rpi(self, symbol: str) -> "MarketDepthRpiSubscription":
+        """Get the RPI-aware L2 depth for a specific perp symbol.
+
+        Each level carries ``qty`` (public plus RPI quantity at that price) and
+        ``rpiQty`` (the RPI part). RPI levels that would cross the public book
+        are hidden. Market makers use it to see the RPI book they quote into;
+        the public ``depth`` channel never includes RPI orders.
+
+        Args:
+            symbol: The perp trading symbol (e.g., "BTCRUSDPERP").
+
+        Returns:
+            A subscription object for the specified market's RPI depth.
+        """
+        return self._market_depth_rpi.for_symbol(symbol)
 
 
 class _AllMarketSummaryResource(SubscribableResource):
@@ -490,4 +507,54 @@ class MarketDepthSubscription:
 
     def unsubscribe(self) -> None:
         """Unsubscribe from market depth."""
+        self.socket.send_unsubscribe(channel=self.path)
+
+
+class MarketDepthRpiResource(SubscribableParameterizedResource):
+    """Resource for accessing RPI-aware market depth (public plus RPI book)."""
+
+    def __init__(self, socket: "ReyaSocket"):
+        """Initialize the RPI market depth resource.
+
+        Args:
+            socket: The WebSocket connection to use for this resource.
+        """
+        super().__init__(socket, "/v2/market/{symbol}/depthRpi")
+
+    def for_symbol(self, symbol: str) -> "MarketDepthRpiSubscription":
+        """Create a subscription for a specific market's RPI depth.
+
+        Args:
+            symbol: The perp trading symbol (e.g., "BTCRUSDPERP").
+
+        Returns:
+            A subscription object for the specified market's RPI depth.
+        """
+        return MarketDepthRpiSubscription(self.socket, symbol)
+
+
+class MarketDepthRpiSubscription:
+    """Manages a subscription to RPI-aware market depth for a specific symbol."""
+
+    def __init__(self, socket: "ReyaSocket", symbol: str):
+        """Initialize an RPI market depth subscription.
+
+        Args:
+            socket: The WebSocket connection to use for this subscription.
+            symbol: The perp trading symbol (e.g., "BTCRUSDPERP").
+        """
+        self.socket = socket
+        self.symbol = symbol
+        self.path = f"/v2/market/{symbol}/depthRpi"
+
+    def subscribe(self, batched: bool = False) -> None:
+        """Subscribe to RPI market depth.
+
+        Args:
+            batched: Whether to receive updates in batches.
+        """
+        self.socket.send_subscribe(channel=self.path, batched=batched)
+
+    def unsubscribe(self) -> None:
+        """Unsubscribe from RPI market depth."""
         self.socket.send_unsubscribe(channel=self.path)

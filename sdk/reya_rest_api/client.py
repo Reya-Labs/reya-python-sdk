@@ -266,6 +266,33 @@ def _reject_zero_client_order_id(client_order_id: Optional[int]) -> None:
         raise ValueError("client_order_id must be omitted rather than set to 0")
 
 
+def _resolve_rpi(rpi: Any) -> bool:
+    """Normalise the caller's ``rpi`` intent: None means not requested."""
+    if rpi is None:
+        return False
+    _require_strict_bool("rpi", rpi)
+    return bool(rpi)
+
+
+def _require_rpi_order_shape(time_in_force: TimeInForce, post_only: bool, reduce_only: Any) -> None:
+    """Refuse an RPI order the venue rejects with INVALID_RPI_ERROR.
+
+    An RPI quote is a maker-only LIMIT that rests in the market's RPI book: it
+    must be post-only, GTC or GTT, and not reduce-only (the SDK never sends a
+    ``postOnlyMode``, so the venue applies the required REJECT behaviour). TP/SL
+    orders and spot markets cannot be RPI; the builders refuse those separately. Whether the
+    account may place RPI orders and whether the market has RPI enabled are
+    decided by the venue (RPI_NOT_PERMITTED_ERROR / RPI_MARKET_DISABLED_ERROR).
+    ``rpi`` is not signed, so these checks never change a signature.
+    """
+    if time_in_force not in (TimeInForce.GTC, TimeInForce.GTT):
+        raise ValueError(f"rpi orders must be GTC or GTT (got {time_in_force.value}); an RPI order rests in the book")
+    if not post_only:
+        raise ValueError("rpi orders must be post-only: set post_only=True")
+    if reduce_only:
+        raise ValueError("rpi orders cannot be reduce-only")
+
+
 def _strip_absent_json_fields(payload: dict) -> dict:
     """Drop optional JSON fields that are absent after signature construction."""
     return {
@@ -518,6 +545,14 @@ class ReyaTradingClient:
         _reject_zero_client_order_id(params.client_order_id)
         limit_price = _require_price(params.limit_px, "limit_px")
 
+        # RPI shape (post-only GTC/GTT, not reduce-only) is checked first so the
+        # refusal names the RPI rule rather than a generic one further down.
+        rpi = _resolve_rpi(params.rpi)
+        if rpi:
+            if is_spot_market:
+                raise ValueError("rpi orders are only supported on perp markets")
+            _require_rpi_order_shape(time_in_force, params.post_only is True, params.reduce_only)
+
         # `deadline` (entry-time signature validity) and `expiresAfter` (on-chain
         # order lifetime) are independent — see the constants block. Defaults:
         #   - deadline     → a short entry window ending at now + 60s, or just
@@ -595,6 +630,9 @@ class ReyaTradingClient:
             "timeInForce": time_in_force.value,
             "reduceOnly": reduce_only_wire,
             "postOnly": post_only,
+            # Unsigned request intent; sent only when True so a non-RPI order's
+            # payload is unchanged.
+            "rpi": True if rpi else None,
             "expiresAfter": expires_after,
             "clientOrderId": (str(params.client_order_id) if params.client_order_id is not None else None),
             "signature": signature,
@@ -628,6 +666,15 @@ class ReyaTradingClient:
         `reduce_only=False`, which is admitted throughout. Do NOT blind-retry:
         the refusal is a correct verdict about a real state, not a transient
         error, and it clears when the position settles, not when you retry.
+
+        `rpi=True` places a Retail Price Improvement quote: it rests in the
+        market's separate RPI book, where only RPI-eligible takers can trade
+        against it, and is excluded from the public depth (see
+        `markets.get_market_depth_rpi`). It must be a post-only GTC or GTT order
+        that is not reduce-only; the client refuses any other shape before
+        signing. Market-maker accounts only (else RPI_NOT_PERMITTED_ERROR), on
+        markets whose definition has `rpiEnabled` (else
+        RPI_MARKET_DISABLED_ERROR). `rpi` is not part of the EIP-712 signature.
         """
         payload, _nonce = self.build_create_limit_order_payload(params)
         return await self.orders.create_order(create_order_request=CreateOrderRequest(**payload))
@@ -948,6 +995,11 @@ class ReyaTradingClient:
         Triggers omit both Boolean flags from JSON; the signer reconstructs
         them as False. All signed fields still go into the fresh EIP-712
         signature over the full post-modify state.
+        `rpi` is restated like the immutables: pass `rpi=True` to modify a
+        resting RPI order (it stays in the RPI book and must stay post-only);
+        an omitted `rpi` means False, not the resting order's value, and a
+        mismatch is refused (INPUT_VALIDATION_ERROR) with the order left
+        unchanged. It is not signed.
         """
         payload, _nonce = self.build_modify_order_payload(params)
         # oneOf models use an actual_instance wrapper. Passing payload as
@@ -995,9 +1047,23 @@ class ReyaTradingClient:
                 raise ValueError("post_only on TP/SL trigger orders must be omitted, including False")
             if params.reduce_only is not None:
                 raise ValueError("reduce_only on TP/SL trigger orders must be omitted, including False")
+            # TP/SL orders are never RPI. The API accepts an omitted or false
+            # `rpi` on a trigger; False is simply not sent.
+            if params.rpi is not None:
+                _require_strict_bool("rpi", params.rpi)
+                if params.rpi:
+                    raise ValueError("rpi is not supported on TP/SL trigger orders; omit rpi")
+            rpi = False
             _require_trigger_expiry_coupling(time_in_force, expires_after, deadline, on_modify=True)
         else:
             _require_strict_bool("post_only", params.post_only)
+            # `rpi` is a restated immutable (the venue reads an omitted one as
+            # False). A modified RPI order must keep the RPI shape.
+            rpi = _resolve_rpi(params.rpi)
+            if rpi:
+                if market_id >= _SPOT_MARKET_ID_OFFSET:
+                    raise ValueError("rpi orders are only supported on perp markets")
+                _require_rpi_order_shape(time_in_force, params.post_only is True, params.reduce_only)
             _require_limit_expiry_coupling(time_in_force, expires_after, deadline)
             # Only a resting order can be modified, and neither of these shapes
             # ever rests: reduce-only is perp-IOC-only, and IOC is cancelled the
@@ -1086,6 +1152,8 @@ class ReyaTradingClient:
             "limitPx": _wire_price(limit_price),
             "qty": params.qty,
             "postOnly": None if is_trigger else params.post_only,
+            # Restated, unsigned; omitted when False (the venue's default).
+            "rpi": True if rpi else None,
             "expiresAfter": expires_after,
             "signature": signature,
             "nonce": str(nonce),
