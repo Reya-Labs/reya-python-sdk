@@ -118,8 +118,10 @@ def choose_rpi_bid_price(
     """An RPI bid that improves the public best bid without crossing or locking.
 
     ``best_ask`` is the lowest ask of the ``depthRpi`` view, which merges the
-    public and RPI books, so staying strictly below it keeps the bid clear of
-    both. Returns None when the book is one-sided or there is no room inside
+    public and RPI books. That view hides crossed RPI asks (those at or below the
+    public best bid), so a bid chosen here can still lock or cross a hidden RPI
+    ask; the venue then refuses it with ``POST_ONLY_WOULD_CROSS_ERROR``, which is
+    an expected outcome, not a bug. Returns None when the book is one-sided or there is no room inside
     the spread (an RPI order may join the public best bid on its own side, so
     the improvement shrinks to zero before it gives up).
     """
@@ -184,6 +186,7 @@ async def run(symbol: str, improve_ticks: int, live: bool) -> None:
         if not connected.wait(timeout=10):
             logger.warning("WebSocket did not connect within 10s; continuing with REST only")
 
+        resting_order_id: str | None = None
         try:
             depth = await client.markets.get_market_depth_rpi(symbol)
             public_bid = best_public_bid(depth.bids)
@@ -209,6 +212,7 @@ async def run(symbol: str, improve_ticks: int, live: bool) -> None:
                 return
 
             created = await client.create_limit_order(create)
+            resting_order_id = created.order_id
             logger.info(f"✅ RPI bid placed: order {created.order_id} status {created.status} at {price}")
             await asyncio.sleep(WATCH_SECONDS)
 
@@ -233,12 +237,20 @@ async def run(symbol: str, improve_ticks: int, live: bool) -> None:
                 cancelled = await client.cancel_order(
                     symbol=symbol, account_id=config.account_id, order_id=created.order_id
                 )
+                resting_order_id = None
                 logger.info(f"🗑️ RPI bid cancelled: status {cancelled.status}")
         except ApiException as exc:
             # RPI_NOT_PERMITTED_ERROR, RPI_MARKET_DISABLED_ERROR, INVALID_RPI_ERROR and
             # POST_ONLY_WOULD_CROSS_ERROR arrive here with the API's message.
             logger.error(f"❌ API error: {exc}")
         finally:
+            if live and resting_order_id is not None:
+                # Best effort: never leave a live RPI quote behind after an error or Ctrl-C.
+                try:
+                    await client.cancel_order(symbol=symbol, account_id=config.account_id, order_id=resting_order_id)
+                    logger.info(f"🗑️ RPI bid {resting_order_id} cancelled during cleanup")
+                except Exception as exc:  # pylint: disable=broad-except
+                    logger.error(f"❌ Could not cancel RPI bid {resting_order_id}: {exc}")
             socket.close()
 
 

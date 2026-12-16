@@ -149,6 +149,7 @@ def _depth_rpi_snapshot() -> dict[str, Any]:
 def test_order_rpi_parses_and_defaults_to_absent(model: Any) -> None:
     rpi_order = model.from_dict(_order(rpi=True)) if model is Order else model.model_validate(_order(rpi=True))
     plain = model.from_dict(_order()) if model is Order else model.model_validate(_order())
+    assert rpi_order is not None and plain is not None
     assert rpi_order.rpi is True
     assert plain.rpi is None
 

@@ -60,7 +60,7 @@ repos:
     hooks:
       - id: mypy
         name: mypy
-        entry: poetry run mypy --config-file pyproject.toml ./ --exclude "sdk/async_api|sdk/async_exec_api|^specs/"
+        entry: poetry run mypy --config-file pyproject.toml ./ --exclude "sdk/async_api|sdk/async_exec_api"
         pass_filenames: false
         language: system
         exclude: ^sdk/open_api/
