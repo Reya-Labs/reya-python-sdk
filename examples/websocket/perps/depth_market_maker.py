@@ -8,11 +8,12 @@ shutdown. Adaptations vs the spot bot:
 
 - Config: ``TradingConfig.from_env()`` (PERP_* env vars), not ``from_env_spot``.
 - Market def: ``/perpMarketDefinitions`` (no base/quote token split — perps settle in
-  rUSD; max_leverage drives margin sizing instead of token balances).
+  rUSD; leverage drives margin sizing instead of token balances).
 - Balance: tracks rUSD collateral only. "Available budget" is a fraction of
   rUSD; per-order required margin is approximated as ``price * qty /
-  max_leverage``. Conservative on purpose — this is a depth source, not an
-  alpha generator.
+  leverage``, where leverage is the account's setting on the market
+  (``get_leverages``) or the market's ``max_leverage`` without one.
+  Conservative on purpose — this is a depth source, not an alpha generator.
 - Price reference: ``/perpMarket/{symbol}/summary`` markPrice.
 - WS executions: ``ws.wallet.perp_executions(wallet)`` instead of
   ``spot_executions``.
@@ -119,9 +120,11 @@ class MarketParams:
     tick_size: Decimal
     min_order_qty: Decimal
     qty_step_size: Decimal
-    # Max leverage drives per-order margin sizing — see
-    # ``required_margin`` below for the formula.
     max_leverage: int
+    # The account's leverage on this market: its setting from ``get_leverages``,
+    # or ``max_leverage`` without one. It drives per-order margin sizing — see
+    # ``required_margin`` below for the formula.
+    leverage: Decimal
 
 
 @dataclass
@@ -230,21 +233,23 @@ def round_to_qty_step(qty: Decimal, qty_step_size: Decimal) -> Decimal:
     return (qty / qty_step_size).quantize(Decimal("1"), rounding=ROUND_DOWN) * qty_step_size
 
 
-def required_margin(price: Decimal, qty: Decimal, max_leverage: int) -> Decimal:
+def required_margin(price: Decimal, qty: Decimal, leverage: Decimal) -> Decimal:
     """Conservative IM estimate. Real margin includes funding accrual, OI cap,
     and risk-matrix terms — but for a thin always-on quote on a single market
-    on devnet1, ``notional / max_leverage`` is a safe overestimate that keeps
-    us well clear of the protocol's IM check."""
-    if max_leverage <= 0:
+    on devnet1, ``notional / leverage`` is a safe overestimate that keeps us
+    well clear of the protocol's IM check. ``leverage`` must be the account's
+    setting on the market when it has one: a setting below ``max_leverage``
+    raises the margin each order needs."""
+    if leverage <= 0:
         return price * qty  # degenerate; full notional reserve
-    return (price * qty) / Decimal(max_leverage)
+    return (price * qty) / leverage
 
 
 def affordable_qty(price: Decimal, available_margin: Decimal, market_params: MarketParams) -> Decimal:
     """Largest qty within MAX_ORDER_QTY that fits in ``available_margin``."""
     if available_margin <= 0 or price <= 0:
         return Decimal("0")
-    max_qty_by_margin = available_margin * Decimal(market_params.max_leverage) / price
+    max_qty_by_margin = available_margin * market_params.leverage / price
     qty = min(MAX_ORDER_QTY, max_qty_by_margin)
     return round_to_qty_step(qty, market_params.qty_step_size)
 
@@ -325,7 +330,7 @@ def compute_available_margin(
     """Budget minus the IM already locked up by our resting orders."""
     budget = collateral_balance * COLLATERAL_BUDGET_FRACTION
     committed = sum(
-        (required_margin(o.price, o.qty, market_params.max_leverage) for o in open_orders),
+        (required_margin(o.price, o.qty, market_params.leverage) for o in open_orders),
         start=Decimal("0"),
     )
     return max(Decimal("0"), budget - committed)
@@ -433,8 +438,18 @@ class WebSocketHandler:
 # ---------------------------------------------------------------------------
 
 
-async def fetch_market_definition(client: ReyaTradingClient, symbol: str) -> MarketParams:
-    """Look up perp market params via ``/perpMarketDefinitions``."""
+async def fetch_account_leverage(client: ReyaTradingClient, symbol: str, account_id: int, max_leverage: int) -> Decimal:
+    """The account's leverage on ``symbol``: its setting from ``get_leverages``,
+    or the market's ``max_leverage`` when it has none."""
+    for setting in await client.get_leverages(account_id=account_id):
+        if setting.symbol == symbol:
+            return Decimal(setting.leverage)
+    return Decimal(max_leverage)
+
+
+async def fetch_market_definition(client: ReyaTradingClient, symbol: str, account_id: int) -> MarketParams:
+    """Look up perp market params via ``/perpMarketDefinitions`` and the
+    account's leverage on the market."""
     definitions = await client.reference.get_perp_market_definitions()
     for market in definitions:
         if market.symbol == symbol:
@@ -444,6 +459,7 @@ async def fetch_market_definition(client: ReyaTradingClient, symbol: str) -> Mar
                 min_order_qty=Decimal(market.min_order_qty),
                 qty_step_size=Decimal(market.qty_step_size),
                 max_leverage=market.max_leverage,
+                leverage=await fetch_account_leverage(client, symbol, account_id, market.max_leverage),
             )
     raise RuntimeError(f"Perp market definition not found for symbol: {symbol}")
 
@@ -491,6 +507,10 @@ async def refresh_state_from_rest(client: ReyaTradingClient, state: MarketMakerS
         mark_price = await client.get_market_mark_price(state.oracle_symbol)
         reference_price = round_to_tick(Decimal(mark_price), market_params.tick_size)
 
+        # The leverage setting can change while the bot runs (from the app or
+        # another client); sizing must follow it.
+        leverage = await fetch_account_leverage(client, state.symbol, account_id, market_params.max_leverage)
+
         balances = await client.get_account_balances()
         collateral_balance: Decimal | None = None
         for balance in balances:
@@ -514,6 +534,7 @@ async def refresh_state_from_rest(client: ReyaTradingClient, state: MarketMakerS
         # lets the stale-price guard fail closed if balances or orders cannot be
         # reconciled while WebSocket events are unavailable.
         state.update_price(reference_price)
+        market_params.leverage = leverage
         if collateral_balance is not None:
             state.update_collateral(collateral_balance)
         state.sync_orders(fresh)
@@ -565,7 +586,7 @@ async def place_single_order(
                 )
             )
             logger.info(f"   Placed {side} @ ${price} qty={qty}")
-            return True, required_margin(price_decimal, Decimal(qty), market_params.max_leverage)
+            return True, required_margin(price_decimal, Decimal(qty), market_params.leverage)
         except RECOVERABLE_EXC as e:
             err = str(e).lower()
             if "insufficient" in err or "margin" in err or "balance" in err:
@@ -644,7 +665,7 @@ async def cancel_and_replace_order(
     )
 
     # Margin available after cancelling this order (frees up its committed IM).
-    freed = required_margin(order.price, order.qty, market_params.max_leverage)
+    freed = required_margin(order.price, order.qty, market_params.leverage)
     total_available_margin = available_margin + freed
     max_qty = affordable_qty(new_price, total_available_margin, market_params)
 
@@ -881,7 +902,7 @@ async def main(symbol: str, oracle_symbol: str, max_spread_pct: Decimal) -> None
         state.wallet_address = wallet_address
 
         logger.info(f"   Fetching market definition for {symbol}...")
-        state.market_params = await fetch_market_definition(client, symbol)
+        state.market_params = await fetch_market_definition(client, symbol, account_id)
         market_params = state.market_params
 
         await fetch_initial_state(client, state)
