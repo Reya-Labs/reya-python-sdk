@@ -161,18 +161,17 @@ class SignatureGenerator:
         `is_buy` + unsigned `qty` as `is_buy ? +qty : -qty`. A negative `qty`
         would silently flip the trade direction, so reject it up front.
 
-        STOP_LOSS / TAKE_PROFIT sign the ±int256.max full-position sentinel
-        instead — the sign carries the close side (−max sells out a long, +max
-        buys back a short; reya-network #738 enforces SL/TP <=> ±sentinel, and
-        the old quantity-0 encoding now reverts). The sentinel is a RAW int256
-        value, never E18-scaled; the `qty` argument is ignored for triggers
-        (callers pass 0 per the omit-qty wire contract).
+        A STOP_LOSS / TAKE_PROFIT with `qty` 0 protects the whole position and
+        signs the ±int256.max full-position sentinel instead (a quantity of 0
+        reverts on chain). The sign carries the close side: −max sells out a
+        long, +max buys back a short. The sentinel is a RAW int256 value, never
+        E18-scaled.
         """
         if qty < 0:
             raise ValueError(f"sign_order requires unsigned qty (got {qty}); use is_buy to set direction")
 
         is_trigger = order_type in (int(OrderTypeInt.STOP_LOSS), int(OrderTypeInt.TAKE_PROFIT))
-        if is_trigger:
+        if is_trigger and qty == 0:
             scaled_quantity = FULL_POSITION_STOP_SENTINEL if is_buy else -FULL_POSITION_STOP_SENTINEL
         else:
             scaled_quantity = self._scale_e18(qty if is_buy else -qty)

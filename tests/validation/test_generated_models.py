@@ -95,6 +95,10 @@ CANCEL_REASONS = {
     # The unfilled quantity was cancelled; `cumQty` (possibly zero) is what
     # filled (specs 3.7.11, PRO-345).
     "PARTIAL_FILL",
+    # How a bracket ends: an attached stop goes with an entry that never filled, and
+    # the rest of an entry goes with a stop of its that fired.
+    "ENTRY_NOT_FILLED",
+    "ATTACHED_STOP_FIRED",
 }
 
 EXECUTION_TYPES = {"ORDER_MATCH", "LIQUIDATION", "ADL", "MARKET_CLOSE"}

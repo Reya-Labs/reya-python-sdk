@@ -6,11 +6,12 @@ The order entry surface is unified across spot and perp markets — all orders
 flow through the same `Order` EIP-712 envelope and matching-engine pipeline.
 """
 
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 import logging
 import threading
 import time
+from collections.abc import Sequence
 from decimal import Decimal
 
 from sdk._version import SDK_VERSION
@@ -45,6 +46,7 @@ from sdk.open_api.models.spot_execution_list import SpotExecutionList
 from sdk.open_api.models.time_in_force import TimeInForce
 from sdk.open_api.models.transfer_list import TransferList
 from sdk.open_api.models.transfer_type import TransferType
+from sdk.open_api.models.trigger_direction import TriggerDirection
 from sdk.open_api.models.trigger_modify_order_request import TriggerModifyOrderRequest
 from sdk.open_api.models.update_leverage_request import UpdateLeverageRequest
 from sdk.open_api.models.update_leverage_response import UpdateLeverageResponse
@@ -59,7 +61,12 @@ from sdk.reya_rest_api.auth.custom_leverage import (
 from sdk.reya_rest_api.auth.signatures import OrderTypeInt, SignatureGenerator, TimeInForceInt
 from sdk.reya_rest_api.config import TradingConfig, get_config
 
-from .models.orders import LimitOrderParameters, ModifyOrderParameters, TriggerOrderParameters
+from .models.orders import (
+    AttachedTriggerParameters,
+    LimitOrderParameters,
+    ModifyOrderParameters,
+    TriggerOrderParameters,
+)
 
 # Two INDEPENDENT signed time fields:
 #   - `deadline`     — EIP-712 signature-validity window, enforced off-chain at
@@ -321,6 +328,28 @@ def _resolve_time_in_force(time_in_force: Any) -> tuple[TimeInForce, TimeInForce
         )
 
 
+def _stop_qty(qty: Optional[str]) -> Decimal:
+    """The size a STOP_LOSS / TAKE_PROFIT signs: 0, for the whole position, without a `qty`."""
+    if qty is None:
+        return Decimal(0)
+    size = Decimal(qty)
+    if size <= 0:
+        raise ValueError(f"qty must be positive (got {qty}); omit it to protect the whole position")
+    return size
+
+
+class _AttachedTrigger(NamedTuple):
+    """An attached stop whose fields have been checked and which is ready to sign."""
+
+    order_type: OrderType
+    order_type_int: OrderTypeInt
+    trigger_price: Decimal
+    limit_price: Decimal
+    time_in_force: TimeInForce
+    time_in_force_int: TimeInForceInt
+    expires_after: int
+
+
 class ResourceManager:
     """Manages all API resources."""
 
@@ -429,7 +458,7 @@ class ReyaTradingClient:
         if not self._initialized:
             raise ValueError("Client not initialized. Call start() first.")
         if self.get_market_id_from_symbol(symbol) >= _SPOT_MARKET_ID_OFFSET:
-            raise ValueError(f"STOP_LOSS / TAKE_PROFIT orders are perp-only; '{symbol}' is a spot market.")
+            raise ValueError(f"orders with a trigger price are perp-only; '{symbol}' is a spot market.")
 
     @property
     def orders(self) -> OrderEntryApi:
@@ -562,6 +591,16 @@ class ReyaTradingClient:
                 "post_only is not supported on IOC orders (IOC is taker-only; post_only requires the order to rest)"
             )
 
+        trigger_price = Decimal(0)
+        trigger_direction: Optional[TriggerDirection] = None
+        if params.trigger_px is not None and params.trigger_direction is not None:
+            trigger_price = Decimal(params.trigger_px)
+            trigger_direction = TriggerDirection(params.trigger_direction)
+            self._require_trigger_prices_valid(params.symbol, trigger_price, limit_price)
+        elif params.trigger_px is not None or params.trigger_direction is not None:
+            raise ValueError("a LIMIT order takes trigger_px and trigger_direction together, or neither")
+        attached = self._check_attached_triggers(params.symbol, params.attached_triggers, deadline, now_s)
+
         # Every rejection above is unconditional, so the nonce is claimed only
         # once the request is known to be admissible.
         nonce = self._get_next_nonce()
@@ -574,7 +613,7 @@ class ReyaTradingClient:
             is_buy=params.is_buy,
             qty=Decimal(params.qty),
             limit_price=limit_price,
-            trigger_price=Decimal(0),
+            trigger_price=trigger_price,
             time_in_force=int(time_in_force_int),
             client_order_id=client_order_id,
             reduce_only=reduce_only,
@@ -593,6 +632,12 @@ class ReyaTradingClient:
             "qty": params.qty,
             "orderType": OrderType.LIMIT.value,
             "timeInForce": time_in_force.value,
+            "triggerPx": _wire_price(trigger_price) if trigger_direction is not None else None,
+            "triggerDirection": trigger_direction.value if trigger_direction is not None else None,
+            # They close what this order opens.
+            "attachedTriggers": self._sign_attached_triggers(
+                attached, market_id, not params.is_buy, Decimal(params.qty), deadline
+            ),
             "reduceOnly": reduce_only_wire,
             "postOnly": post_only,
             "expiresAfter": expires_after,
@@ -647,8 +692,7 @@ class ReyaTradingClient:
             raise ValueError("Signature generator is required for order signing")
         _require_strict_bool("is_buy", params.is_buy)
         _reject_zero_client_order_id(params.client_order_id)
-        if params.qty is not None:
-            raise ValueError("qty on TP/SL trigger orders is not supported; omit qty")
+        qty = _stop_qty(params.qty)
 
         trigger_type, order_type_int = _resolve_order_type(params.trigger_type)
         time_in_force, time_in_force_int = _resolve_time_in_force(params.time_in_force)
@@ -674,6 +718,7 @@ class ReyaTradingClient:
         limit_price = _require_price(params.limit_px, "limit_px")
         trigger_price = _require_price(params.trigger_px, "trigger_px")
         self._require_trigger_prices_valid(params.symbol, trigger_price, limit_price)
+        attached = self._check_attached_triggers(params.symbol, params.attached_triggers, deadline, now_s)
 
         # Every rejection above is unconditional, so the nonce is claimed only
         # once the request is known to be admissible.
@@ -685,7 +730,7 @@ class ReyaTradingClient:
             exchange_id=self.config.dex_id,
             order_type=int(order_type_int),
             is_buy=params.is_buy,
-            qty=Decimal(0),
+            qty=qty,
             limit_price=limit_price,
             trigger_price=trigger_price,
             time_in_force=int(time_in_force_int),
@@ -702,9 +747,12 @@ class ReyaTradingClient:
             "exchangeId": self.config.dex_id,
             "isBuy": params.is_buy,
             "limitPx": _wire_price(limit_price),
+            "qty": params.qty,
             "triggerPx": _wire_price(trigger_price),
             "orderType": trigger_type.value,
             "timeInForce": time_in_force.value,
+            # The two halves of a pair close the same position.
+            "attachedTriggers": self._sign_attached_triggers(attached, market_id, params.is_buy, qty, deadline),
             "reduceOnly": None,
             "expiresAfter": expires_after,
             "clientOrderId": (str(params.client_order_id) if params.client_order_id is not None else None),
@@ -720,13 +768,86 @@ class ReyaTradingClient:
         Create a STOP_LOSS or TAKE_PROFIT trigger order on a perp market.
 
         When the trigger price is hit, the matching engine fires a child order
-        at `limit_px` for the account's full live position, under the
-        `time_in_force` the create chose — GTC or GTT rests, IOC takes or
-        cancels. The signer derives the direction-aware full-position sentinel;
-        callers omit `qty`. Spot triggers are not supported by the API.
+        at `limit_px`, under the `time_in_force` the create chose — GTC or GTT
+        rests, IOC takes or cancels. It closes `qty`, or the account's full live
+        position if that is smaller or `qty` is omitted. Spot triggers are not
+        supported by the API.
         """
         payload, _nonce = self.build_create_trigger_order_payload(params)
         return await self.orders.create_order(create_order_request=CreateOrderRequest(**payload))
+
+    def _check_attached_triggers(
+        self, symbol: str, attached: Sequence[AttachedTriggerParameters], deadline: int, now_s: int
+    ) -> list[_AttachedTrigger]:
+        """Refuse what can be refused about attached stops, before a nonce is claimed."""
+        checked = []
+        for stop in attached:
+            if stop.trigger_type not in (OrderType.STOP_LOSS, OrderType.TAKE_PROFIT):
+                raise ValueError(f"Unsupported trigger_type: {stop.trigger_type}")
+            order_type, order_type_int = _resolve_order_type(stop.trigger_type)
+            time_in_force, time_in_force_int = _resolve_time_in_force(stop.time_in_force)
+            expires_after = stop.expires_after if stop.expires_after is not None else PERPETUAL_LIFETIME
+            _require_trigger_expiry_coupling(time_in_force, expires_after, deadline)
+            _require_settlement_headroom(expires_after, self._config.settlement_headroom_s, now_s)
+            trigger_price = _require_price(stop.trigger_px, "trigger_px")
+            limit_price = _require_price(stop.limit_px, "limit_px")
+            self._require_trigger_prices_valid(symbol, trigger_price, limit_price)
+            checked.append(
+                _AttachedTrigger(
+                    order_type,
+                    order_type_int,
+                    trigger_price,
+                    limit_price,
+                    time_in_force,
+                    time_in_force_int,
+                    expires_after,
+                )
+            )
+        return checked
+
+    def _sign_attached_triggers(
+        self, attached: Sequence[_AttachedTrigger], market_id: int, is_buy: bool, qty: Decimal, deadline: int
+    ) -> Optional[list[dict]]:
+        """Sign each attached stop as the order it is, and return their wire form.
+
+        Call it after the order they come with has claimed its nonce: each nonce must
+        be above the one before it.
+        """
+        if self.config.account_id is None or self._signature_generator is None:
+            raise ValueError("Account ID and signature generator are required for order signing")
+        signed = []
+        for stop in attached:
+            nonce = self._get_next_nonce()
+            signature = self._signature_generator.sign_order(
+                account_id=self.config.account_id,
+                market_id=market_id,
+                exchange_id=self.config.dex_id,
+                order_type=int(stop.order_type_int),
+                is_buy=is_buy,
+                qty=qty,
+                limit_price=stop.limit_price,
+                trigger_price=stop.trigger_price,
+                time_in_force=int(stop.time_in_force_int),
+                client_order_id=0,
+                reduce_only=False,
+                expires_after=stop.expires_after,
+                nonce=nonce,
+                deadline=deadline,
+            )
+            signed.append(
+                _strip_absent_json_fields(
+                    {
+                        "orderType": stop.order_type.value,
+                        "triggerPx": _wire_price(stop.trigger_price),
+                        "limitPx": _wire_price(stop.limit_price),
+                        "timeInForce": stop.time_in_force.value,
+                        "expiresAfter": stop.expires_after,
+                        "nonce": str(nonce),
+                        "signature": signature,
+                    }
+                )
+            )
+        return signed or None
 
     async def cancel_order(
         self,
@@ -943,8 +1064,8 @@ class ReyaTradingClient:
         state; the immutables (`is_buy`, `order_type`, `time_in_force`,
         `reduce_only`, `client_order_id`) must restate the resting order's
         values. `order_type` defaults to LIMIT; a STOP_LOSS/TAKE_PROFIT modify
-        reprices a trigger and requires `trigger_px`. LIMIT modifies omit
-        `trigger_px`.
+        reprices a trigger and requires `trigger_px`. A LIMIT modify carries
+        `trigger_px` only while the order still waits for it.
         Triggers omit both Boolean flags from JSON; the signer reconstructs
         them as False. All signed fields still go into the fresh EIP-712
         signature over the full post-modify state.
@@ -999,13 +1120,13 @@ class ReyaTradingClient:
         else:
             _require_strict_bool("post_only", params.post_only)
             _require_limit_expiry_coupling(time_in_force, expires_after, deadline)
-            # Only a resting order can be modified, and neither of these shapes
-            # ever rests: reduce-only is perp-IOC-only, and IOC is cancelled the
-            # moment it stops matching. Both cost a nonce for a guaranteed
+            # Only a resting or waiting order can be modified, and neither of these
+            # shapes ever rests: reduce-only is perp-IOC-only, and IOC is cancelled
+            # the moment it stops matching. Both cost a nonce for a guaranteed
             # server rejection, exactly like the trigger-arm guards above.
             if params.reduce_only:
                 raise ValueError("reduce_only is not supported on a modify; no resting order is reduce-only")
-            if time_in_force == TimeInForce.IOC:
+            if time_in_force == TimeInForce.IOC and params.trigger_px is None:
                 raise ValueError("IOC orders never rest, so there is no resting IOC order to modify")
         _require_settlement_headroom(expires_after, self._config.settlement_headroom_s, now_s)
 
@@ -1015,37 +1136,22 @@ class ReyaTradingClient:
         # no-tag resting order.
         signed_client_order_id = params.client_order_id or 0
 
-        # qty and trigger_px are type-conditional and symmetric (mirrors the
-        # create builders — build_create_trigger_order_payload has no qty and
-        # build_create_limit_order_payload has no trigger_px on its params):
-        #  - TP/SL: qty must be omitted (the signer derives the ±int256.max
-        #    full-position sentinel from is_buy; dropped from the wire below)
-        #    and trigger_px is REQUIRED to
-        #    reprice the trigger (the ME re-validates it as positive).
-        #  - LIMIT: qty is REQUIRED (signed as the total post-modify quantity) and
-        #    trigger_px must be omitted — a LIMIT carries no trigger, so a stray
-        #    trigger_px would sign a non-zero OrderDetails.triggerPrice (and emit
-        #    triggerPx), diverging from the LIMIT create path that always signs
-        #    triggerPrice 0 and omits triggerPx.
+        # A stop needs its trigger_px and may do without a qty; a LIMIT needs its
+        # qty, and has a trigger_px only while it waits for one.
         if is_trigger:
-            if params.qty is not None:
-                raise ValueError("qty on TP/SL trigger orders is not supported; omit qty")
+            signed_qty = _stop_qty(params.qty)
             if params.trigger_px is None:
                 raise ValueError("trigger_px is required when modifying a STOP_LOSS/TAKE_PROFIT trigger order")
-            # sign_order recognizes the trigger order type and replaces this
-            # caller-facing zero with the direction-aware +/-int256.max sentinel.
-            signed_qty = Decimal(0)
-            trigger_price = Decimal(params.trigger_px)
-            # A reprice moves limitPx and/or triggerPx, so the venue re-checks
-            # the post-modify pair against the band exactly as at creation.
-            self._require_trigger_prices_valid(params.symbol, trigger_price, limit_price)
         else:
             if params.qty is None:
                 raise ValueError("qty is required when modifying a LIMIT order")
-            if params.trigger_px is not None:
-                raise ValueError("trigger_px on LIMIT orders is not supported; omit trigger_px")
             signed_qty = Decimal(params.qty)
-            trigger_price = Decimal(0)
+        trigger_price = Decimal(0)
+        if params.trigger_px is not None:
+            trigger_price = Decimal(params.trigger_px)
+            # The venue re-checks the post-modify pair of prices against the band
+            # exactly as at creation.
+            self._require_trigger_prices_valid(params.symbol, trigger_price, limit_price)
 
         # Every rejection above is unconditional, so the nonce is claimed only
         # once the request is known to be admissible.

@@ -419,22 +419,6 @@ def test_reduce_only_on_trigger_rejected(client: ReyaTradingClient, reduce_only:
         )
 
 
-def test_trigger_qty_rejected_client_side(client: ReyaTradingClient) -> None:
-    """TP/SL trigger creates omit qty; callers must not send a JSON sentinel."""
-    with pytest.raises(ValueError, match="qty on TP/SL trigger orders is not supported"):
-        client.build_create_trigger_order_payload(
-            TriggerOrderParameters(
-                symbol=PERP_SYMBOL,
-                is_buy=False,
-                trigger_px="1000",
-                trigger_type=OrderType.STOP_LOSS,
-                limit_px="990",
-                time_in_force=TimeInForce.GTC,
-                qty="0.01",
-            )
-        )
-
-
 def test_cancel_requires_an_identifier(client: ReyaTradingClient) -> None:
     """A cancel must carry at least one of order_id / client_order_id; neither is rejected."""
     with pytest.raises(ValueError, match="Provide either order_id or client_order_id"):
@@ -704,7 +688,7 @@ def test_modify_trigger_payload_wire_key_set(client: ReyaTradingClient) -> None:
         "signerWallet",
         "deadline",
     }
-    assert "qty" not in payload  # trigger modify never carries qty (signed qty = ±sentinel)
+    assert "qty" not in payload  # a whole-position stop has none (signed qty = ±sentinel)
     assert payload["triggerPx"] == "1500"
     assert "clientOrderId" not in payload  # fixture targets by orderId, no client id
     # Every signed immutable is present on the wire (full-restate).
@@ -718,31 +702,10 @@ def test_modify_trigger_payload_wire_key_set(client: ReyaTradingClient) -> None:
 
 
 @pytest.mark.modify
-def test_modify_trigger_qty_rejected_client_side(client: ReyaTradingClient) -> None:
-    """A TP/SL modify must omit qty (the signer derives the full-position
-    sentinel); a supplied qty is a targeted client-side ValueError."""
-    with pytest.raises(ValueError, match="qty on TP/SL trigger orders is not supported"):
-        client.build_modify_order_payload(_trigger_modify_params(order_type=OrderType.TAKE_PROFIT, qty="0.75"))
-
-
-@pytest.mark.modify
 def test_modify_limit_qty_required_client_side(client: ReyaTradingClient) -> None:
     """A LIMIT modify still requires qty — omitting it is a clear ValueError."""
     with pytest.raises(ValueError, match="qty is required when modifying a LIMIT order"):
         client.build_modify_order_payload(_modify_params(qty=None))
-
-
-@pytest.mark.modify
-def test_modify_limit_trigger_px_rejected_client_side(client: ReyaTradingClient) -> None:
-    """Symmetric to the trigger-qty guard: a LIMIT modify must OMIT trigger_px.
-
-    A LIMIT carries no trigger, and the LIMIT create path always signs
-    triggerPrice 0 / omits triggerPx (LimitOrderParameters has no trigger_px
-    field at all). Without this guard a stray trigger_px on a LIMIT modify would
-    be silently signed into OrderDetails.triggerPrice and emitted as triggerPx,
-    diverging from create — a targeted client-side ValueError instead."""
-    with pytest.raises(ValueError, match="trigger_px on LIMIT orders is not supported"):
-        client.build_modify_order_payload(_modify_params(trigger_px="1500"))
 
 
 @pytest.mark.modify

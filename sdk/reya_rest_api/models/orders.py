@@ -1,14 +1,45 @@
 from typing import Optional
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from sdk.open_api.models.order_type import OrderType
 from sdk.open_api.models.time_in_force import TimeInForce
+from sdk.open_api.models.trigger_direction import TriggerDirection
+
+
+@dataclass(frozen=True)
+class AttachedTriggerParameters:
+    """A STOP_LOSS or TAKE_PROFIT placed together with another order.
+
+    On a LIMIT it closes what that order fills: it waits until the order has
+    filled something, and is cancelled if it never does. On a STOP_LOSS /
+    TAKE_PROFIT it is the other half of a pair: when one of the two fires, the
+    other is cancelled. Its `qty`, market and `deadline` are those of the order it
+    comes with, and its side follows from that order: the opposite one on a LIMIT,
+    the same one in a pair. It has a nonce and a signature of its own.
+
+    The fields mean what they mean on :class:`TriggerOrderParameters`.
+    """
+
+    trigger_type: OrderType
+    trigger_px: str
+    limit_px: str
+    time_in_force: TimeInForce
+    expires_after: Optional[int] = None
 
 
 @dataclass(frozen=True)
 class LimitOrderParameters:
-    """Parameters for a LIMIT order on either spot or perp markets."""
+    """Parameters for a LIMIT order on either spot or perp markets.
+
+    With `trigger_px` and `trigger_direction` (perp only) the order waits until
+    the mark price has risen to `trigger_px` (ABOVE) or fallen to it (BELOW), and
+    is an ordinary order from then on.
+
+    `attached_triggers` (perp only) are a stop-loss and / or a take-profit for
+    what the order fills. The API takes all of them with the order, or nothing.
+    """
 
     symbol: str
     is_buy: bool
@@ -23,6 +54,9 @@ class LimitOrderParameters:
     expires_after: Optional[int] = None
     client_order_id: Optional[int] = None
     deadline: Optional[int] = None
+    trigger_px: Optional[str] = None
+    trigger_direction: Optional[TriggerDirection] = None
+    attached_triggers: Sequence[AttachedTriggerParameters] = ()
 
 
 @dataclass(frozen=True)
@@ -42,21 +76,20 @@ class ModifyOrderParameters:
     `time_in_force` (the resting order's TIF), `reduce_only`, and the resting
     order's client id (via `client_order_id`) signed into
     `OrderDetails.clientOrderId`. `order_type` defaults to LIMIT; a STOP_LOSS /
-    TAKE_PROFIT modify reprices a trigger order and requires `trigger_px`. LIMIT
-    modifies omit `trigger_px`.
+    TAKE_PROFIT modify reprices a trigger order and requires `trigger_px`. A LIMIT
+    modify carries `trigger_px` only while the order still waits for it.
 
-    `qty` is REQUIRED for a LIMIT modify and FORBIDDEN for a STOP_LOSS /
-    TAKE_PROFIT modify: a trigger modify signs the ±int256.max full-position
-    sentinel (sign from `is_buy`; protect the whole position) and omits `qty`
-    from the wire, exactly like a trigger create.
+    `qty` is REQUIRED for a LIMIT modify. For a STOP_LOSS / TAKE_PROFIT it follows
+    the create: omit it if the stop was placed without one, otherwise send the
+    same or a new one. A stop cannot gain or lose its `qty`.
 
     For trigger modifies, pass `post_only=None` and leave `reduce_only` unset
     (or None). Both JSON fields are omitted and signed as False; explicit False
     is rejected. LIMIT modifies require `post_only`
     and default `reduce_only` to False.
 
-    On a trigger modify only `limit_px` and `trigger_px` move; `time_in_force`
-    and `expires_after` are restated immutables, so changing the fired child's
+    On a trigger modify only `limit_px`, `trigger_px` and the `qty` of a stop that
+    has one can change; `time_in_force` and `expires_after` are restated immutables, so changing the fired child's
     TIF or the shared expiry means cancelling the trigger and creating a new one.
     """
 
@@ -80,12 +113,15 @@ class ModifyOrderParameters:
 class TriggerOrderParameters:
     """Parameters for a STOP_LOSS or TAKE_PROFIT trigger order on a perp market.
 
-    Trigger orders omit `qty` on the REST/WS JSON contract and sign
+    Without `qty` the stop protects the whole position: it signs
     `OrderDetails.quantity = ±int256.max` (the full-position sentinel; sign
-    carries the close side per reya-network #738); executable size is derived
-    from the live position when the trigger fires. The deprecated `qty` field
-    is retained only so older callers receive a targeted client-side error
-    instead of a server 400.
+    carries the close side per reya-network #738) and closes whatever the position
+    is when it fires. With `qty` it signs ±`qty` and closes at most that much. An
+    account may hold one stop-loss and one take-profit without `qty` per market,
+    and several with one.
+
+    `attached_triggers` takes the other half of a pair, e.g. the take-profit of
+    this stop-loss.
 
     `limit_px` is the worst-acceptable execution price of the child the trigger
     fires into — not a pad on `trigger_px`. It is REQUIRED: the venue enforces a
@@ -120,3 +156,4 @@ class TriggerOrderParameters:
     reduce_only: Optional[bool] = None
     client_order_id: Optional[int] = None
     deadline: Optional[int] = None
+    attached_triggers: Sequence[AttachedTriggerParameters] = ()

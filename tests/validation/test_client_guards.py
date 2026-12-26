@@ -195,15 +195,6 @@ def test_modify_trigger_order_type_requires_trigger_px(client: ReyaTradingClient
 
 @pytest.mark.modify
 @pytest.mark.parametrize("order_type", [OrderType.STOP_LOSS, OrderType.TAKE_PROFIT])
-def test_modify_trigger_order_rejects_qty(client: ReyaTradingClient, order_type: OrderType) -> None:
-    """A TP/SL modify must omit qty (the signer derives the full-position
-    sentinel); a supplied qty is a targeted client-side ValueError."""
-    with pytest.raises(ValueError, match="qty on TP/SL trigger orders is not supported"):
-        client.build_modify_order_payload(_trigger_modify_params(order_type=order_type, qty="0.75"))
-
-
-@pytest.mark.modify
-@pytest.mark.parametrize("order_type", [OrderType.STOP_LOSS, OrderType.TAKE_PROFIT])
 @pytest.mark.parametrize("field", ["post_only", "reduce_only"])
 @pytest.mark.parametrize("value", [False, True, 0, "false"])
 def test_modify_trigger_rejects_explicit_flags_before_nonce(

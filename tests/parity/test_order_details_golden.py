@@ -63,11 +63,12 @@ def test_order_details_struct_hash_matches_on_chain_golden_vector() -> None:
     )
 
 
-# The three armed SL/TP shapes a client signs, transcribed field-for-field from
+# The armed SL/TP shapes a client signs, transcribed field-for-field from
 # the contract-side fixtures in
 # reya-network/orders-gateway/test/libraries/OrderHashing.t.sol, with the digests
 # they pin. `quantity` is the RAW ±(2^255 - 1) full-position sentinel — never
-# E18-scaled — and its sign carries the close side. `hashOrderDetails` is
+# E18-scaled — or, for a stop with a size, that size in E18. Its sign carries the
+# close side. `hashOrderDetails` is
 # chain-independent, so no chain id enters these.
 _S = FULL_POSITION_STOP_SENTINEL
 
@@ -122,10 +123,15 @@ _TAKE_PROFIT_GTC = {
     "nonce": 1_700_000_003,
 }
 
+_STOP_LOSS_SIZED = {**_STOP_LOSS_IOC, "quantity": -5 * 10**17}
+_TAKE_PROFIT_SIZED = {**_TAKE_PROFIT_GTC, "quantity": 25 * 10**16}
+
 STOP_GOLDEN_VECTORS = [
     ("stop_loss_ioc", _STOP_LOSS_IOC, "0xd4c9a1c315228591d9d83e5ae5398320b0e9dfbe48600bb1490fd808e6978d40"),
     ("stop_loss_gtt", _STOP_LOSS_GTT, "0xe3a4f530ff74ad39d34968afc82a897bd5ee784da874d8c00f9db5f8ee5dde9c"),
     ("take_profit_gtc", _TAKE_PROFIT_GTC, "0x2343df956ef974f7bd344ab0fd555d1b16f0e869d6fd5d4dbe140f787de58679"),
+    ("stop_loss_sized", _STOP_LOSS_SIZED, "0xbbbfb10d8e7e51f8d728a5387aaf7a814f9834e93889c65b0742185e368cd5dc"),
+    ("take_profit_sized", _TAKE_PROFIT_SIZED, "0x7377d4cf6580f7b20bdd987ac63addb73b39a67c2fecdf6f74cd6e5c7feb49e7"),
 ]
 
 
@@ -135,7 +141,7 @@ STOP_GOLDEN_VECTORS = [
     [(order, golden) for _, order, golden in STOP_GOLDEN_VECTORS],
     ids=[name for name, _, _ in STOP_GOLDEN_VECTORS],
 )
-def test_full_position_stop_struct_hash_matches_on_chain_golden_vector(order: dict, golden: str) -> None:
+def test_stop_struct_hash_matches_on_chain_golden_vector(order: dict, golden: str) -> None:
     """Each armed stop shape hashes byte-identically to the contract's pin.
 
     Covers what the plain-limit vector cannot: the raw sentinel quantity in both
@@ -152,11 +158,11 @@ def test_full_position_stop_struct_hash_matches_on_chain_golden_vector(order: di
 
 @pytest.mark.trigger
 def test_stop_golden_vectors_are_distinct() -> None:
-    """None of the four vectors could pass by accidentally hashing a shared
+    """None of the vectors could pass by accidentally hashing a shared
     shape — so a digest that matches matched the fields it was given."""
     digests = {_hash_order_details(_ORDER_DETAILS_TYPE, order) for _, order, _ in STOP_GOLDEN_VECTORS}
     digests.add(_hash_order_details(_ORDER_DETAILS_TYPE, _CANONICAL_ORDER))
-    assert len(digests) == 4
+    assert len(digests) == len(STOP_GOLDEN_VECTORS) + 1
 
 
 @pytest.mark.trigger

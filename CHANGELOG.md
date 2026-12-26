@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Stops with a size, stops placed together with an order, and orders that wait
+  for a price, on REST and ws-exec (Reya-Labs/reya-api-specs#148). The API
+  answers `SERVICE_DISABLED_ERROR` until they are switched on.
+  - `TriggerOrderParameters.qty`, refused before, is the most the stop closes.
+    Without it the stop protects the whole position, as before.
+  - `LimitOrderParameters.attached_triggers` takes a stop-loss and / or a
+    take-profit (`AttachedTriggerParameters`) for what the order fills, and
+    `TriggerOrderParameters.attached_triggers` the other half of a pair. The
+    client signs each with a nonce of its own.
+  - `LimitOrderParameters.trigger_px` and `trigger_direction` make the order wait
+    until the mark price has risen (`ABOVE`) or fallen (`BELOW`) to that price.
+  - `modify_order` can change the `qty` of a stop that has one, and carries
+    `trigger_px` for a LIMIT that still waits.
 - Custom leverage (RET-299), regenerated from the specs `3.7.21`
   (Reya-Labs/reya-api-specs#135, with #144's leverage of up to two decimal
   places), which include the releases `3.7.17` to `3.7.20`.
