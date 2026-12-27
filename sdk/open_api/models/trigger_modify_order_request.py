@@ -47,8 +47,9 @@ class TriggerModifyOrderRequest(BaseModel):
     order_type: TriggerOrderType = Field(alias="orderType")
     reduce_only: Optional[Any] = Field(default=None, description="Must be omitted for TP/SL, including false. The signed value is reconstructed as false.", alias="reduceOnly")
     post_only: Optional[Any] = Field(default=None, description="Must be omitted for TP/SL, including false. The signed value is reconstructed as false.", alias="postOnly")
+    twap: Optional[Any] = Field(default=None, description="A TWAP cannot be modified. Cancel it and place a new one.")
     post_only_mode: Optional[Any] = Field(default=None, description="Must be omitted for TP/SL: `postOnlyMode` requires `postOnly: true`.", alias="postOnlyMode")
-    __properties: ClassVar[List[str]] = ["orderId", "clientOrderId", "symbol", "accountId", "exchangeId", "isBuy", "timeInForce", "triggerPx", "limitPx", "qty", "expiresAfter", "signature", "nonce", "signerWallet", "deadline", "orderType", "reduceOnly", "postOnly", "postOnlyMode"]
+    __properties: ClassVar[List[str]] = ["orderId", "clientOrderId", "symbol", "accountId", "exchangeId", "isBuy", "timeInForce", "triggerPx", "limitPx", "qty", "expiresAfter", "signature", "nonce", "signerWallet", "deadline", "orderType", "reduceOnly", "postOnly", "twap", "postOnlyMode"]
 
     @field_validator('symbol')
     def symbol_validate_regular_expression(cls, value):
@@ -140,6 +141,11 @@ class TriggerModifyOrderRequest(BaseModel):
         if self.post_only is None and "post_only" in self.model_fields_set:
             _dict['postOnly'] = None
 
+        # set to None if twap (nullable) is None
+        # and model_fields_set contains the field
+        if self.twap is None and "twap" in self.model_fields_set:
+            _dict['twap'] = None
+
         # set to None if post_only_mode (nullable) is None
         # and model_fields_set contains the field
         if self.post_only_mode is None and "post_only_mode" in self.model_fields_set:
@@ -175,13 +181,14 @@ class TriggerModifyOrderRequest(BaseModel):
             "orderType": obj.get("orderType"),
             **({"reduceOnly": obj["reduceOnly"]} if "reduceOnly" in obj else {}),
             **({"postOnly": obj["postOnly"]} if "postOnly" in obj else {}),
+            **({"twap": obj["twap"]} if "twap" in obj else {}),
             **({"postOnlyMode": obj["postOnlyMode"]} if "postOnlyMode" in obj else {})
         })
         return _obj
 
 
 
-    @field_validator('reduce_only', 'post_only', 'post_only_mode', mode='before')
+    @field_validator('reduce_only', 'post_only', 'twap', 'post_only_mode', mode='before')
     @classmethod
     def reject_forbidden_fields(cls, value):
-        raise ValueError('These fields must be omitted: reduceOnly, postOnly, postOnlyMode')
+        raise ValueError('These fields must be omitted: reduceOnly, postOnly, twap, postOnlyMode')

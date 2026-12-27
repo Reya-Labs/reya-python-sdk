@@ -48,8 +48,9 @@ class LimitModifyOrderRequest(BaseModel):
     order_type: LimitOrderType = Field(alias="orderType")
     reduce_only: StrictBool = Field(description="Signed OrderDetails.reduceOnly. Required and immutable on LIMIT modifications. Omit for STOP_LOSS/TAKE_PROFIT, including false: the SDK and server reconstruct the fixed signed value false; omission never inherits stored state.", alias="reduceOnly")
     post_only: StrictBool = Field(description="Post-modify maker-only flag, required for LIMIT. Omit for STOP_LOSS/TAKE_PROFIT, including false: the SDK and server reconstruct the fixed signed value false. A post-only LIMIT modification that would cross is rejected with POST_ONLY_WOULD_CROSS_ERROR and leaves the order unchanged unless `postOnlyMode` is `SLIDE`.", alias="postOnly")
+    twap: Optional[Any] = Field(default=None, description="A TWAP cannot be modified. Cancel it and place a new one.")
     post_only_mode: Optional[PostOnlyMode] = Field(default=None, alias="postOnlyMode")
-    __properties: ClassVar[List[str]] = ["orderId", "clientOrderId", "symbol", "accountId", "exchangeId", "isBuy", "timeInForce", "triggerPx", "limitPx", "qty", "expiresAfter", "signature", "nonce", "signerWallet", "deadline", "orderType", "reduceOnly", "postOnly", "postOnlyMode"]
+    __properties: ClassVar[List[str]] = ["orderId", "clientOrderId", "symbol", "accountId", "exchangeId", "isBuy", "timeInForce", "triggerPx", "limitPx", "qty", "expiresAfter", "signature", "nonce", "signerWallet", "deadline", "orderType", "reduceOnly", "postOnly", "twap", "postOnlyMode"]
 
     @field_validator('symbol')
     def symbol_validate_regular_expression(cls, value):
@@ -131,6 +132,11 @@ class LimitModifyOrderRequest(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # set to None if twap (nullable) is None
+        # and model_fields_set contains the field
+        if self.twap is None and "twap" in self.model_fields_set:
+            _dict['twap'] = None
+
         return _dict
 
     @classmethod
@@ -161,8 +167,14 @@ class LimitModifyOrderRequest(BaseModel):
             "orderType": obj.get("orderType"),
             "reduceOnly": obj.get("reduceOnly"),
             "postOnly": obj.get("postOnly"),
+            **({"twap": obj["twap"]} if "twap" in obj else {}),
             "postOnlyMode": obj.get("postOnlyMode")
         })
         return _obj
 
 
+
+    @field_validator('twap', mode='before')
+    @classmethod
+    def reject_forbidden_fields(cls, value):
+        raise ValueError('These fields must be omitted: twap')

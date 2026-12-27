@@ -379,6 +379,22 @@ def test_a_modify_of_a_waiting_order_signs_its_trigger_price(client: ReyaTrading
     assert LimitModifyOrderRequest(**payload).trigger_px == "1890"
 
 
+def test_a_modify_of_a_twap_is_refused_before_a_nonce_is_used(
+    client: ReyaTradingClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(client, "_get_next_nonce", lambda: pytest.fail("used a nonce"))
+
+    with pytest.raises(ValueError, match="cancel it and place a new one"):
+        _modify(
+            client,
+            order_type=OrderType.TWAP,
+            time_in_force=TimeInForce.GTT,
+            expires_after=OFFLINE_CLOCK_S + 9_000,
+            post_only=False,
+            trigger_px=None,
+        )
+
+
 # ── The wire, and what is refused before a nonce is used ─────────────────────
 
 

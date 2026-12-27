@@ -30,6 +30,7 @@ sdk/open_api/models/create_order_request1_any_of.py
 sdk/open_api/models/create_order_request1_any_of1.py
 sdk/open_api/models/create_order_request1_any_of2.py
 sdk/open_api/models/create_order_request1_any_of3.py
+sdk/open_api/models/create_order_request1_any_of3_not.py
 sdk/open_api/models/create_order_request1_any_of4.py
 sdk/open_api/models/create_order_request1_any_of5.py
 sdk/open_api/models/create_order_request1_any_of6_not.py

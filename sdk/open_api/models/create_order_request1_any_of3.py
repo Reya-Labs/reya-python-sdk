@@ -25,7 +25,7 @@ from typing_extensions import Self
 
 class CreateOrderRequest1AnyOf3(BaseModel):
     """
-    A TWAP needs its schedule, a quantity, an expiry and `reduceOnly`.
+    A TWAP needs its schedule, a quantity, an expiry and `reduceOnly`. It is GTT and never post-only.
     """ # noqa: E501
     order_type: TwapOrderType = Field(alias="orderType")
     __properties: ClassVar[List[str]] = ["orderType"]

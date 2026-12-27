@@ -1208,6 +1208,8 @@ class ReyaTradingClient:
 
         market_id = self.get_market_id_from_symbol(params.symbol)
         order_type, order_type_int = _resolve_order_type(params.order_type)
+        if order_type == OrderType.TWAP:
+            raise ValueError("a TWAP cannot be modified: cancel it and place a new one")
         time_in_force, time_in_force_int = _resolve_time_in_force(params.time_in_force)
         is_trigger = order_type in (OrderType.STOP_LOSS, OrderType.TAKE_PROFIT)
         limit_price = _require_price(params.limit_px, "limit_px")
