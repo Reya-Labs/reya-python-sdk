@@ -1,8 +1,8 @@
 from __future__ import annotations
 from typing import Dict, Optional, Any
 from pydantic import BaseModel, Field
-from sdk.async_api.anonymous_schema154 import AnonymousSchema154
+from sdk.async_api.anonymous_schema158 import AnonymousSchema158
 class ExecutionBustReasonCollateralPoolCollision(BaseModel): 
-  reason_name: AnonymousSchema154 = Field(alias='''reasonName''')
+  reason_name: AnonymousSchema158 = Field(alias='''reasonName''')
   collateral_pool_id: int = Field(description='''Account collateral pool identifier.''', alias='''collateralPoolId''')
   counterparty_collateral_pool_id: int = Field(description='''Counterparty collateral pool identifier.''', alias='''counterpartyCollateralPoolId''')

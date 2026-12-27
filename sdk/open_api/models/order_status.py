@@ -20,7 +20,7 @@ from typing_extensions import Self
 
 class OrderStatus(str, Enum):
     """
-    OPEN includes partially filled resting orders, armed protective stops and their resting children, and trigger orders that still wait. FILLED and CANCELLED are terminal states. Use Order.triggered to tell an order that waits for its trigger from one that is in the book. Requests rejected before order creation return errors, not order-status rows.
+    OPEN includes partially filled resting orders, armed protective stops and their resting children, trigger orders that still wait, and TWAPs that still run. FILLED and CANCELLED are terminal states. Use Order.triggered to tell an order that waits for its trigger from one that is in the book. Requests rejected before order creation return errors, not order-status rows.
     """
 
     """

@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- TWAP orders, on REST and ws-exec: `create_twap_order(TwapOrderParameters(...))`
+  trades `qty` in slices, one every `interval_secs` for `duration_secs`, and never
+  at a price worse than `limit_px`. It is one signed order: `openOrders` and
+  `orderChanges` show its `twap` schedule and how much it has traded, and it ends
+  `FILLED` or `CANCELLED`, with the new reason `TWAP_SHORTFALL` if something is
+  left after its last slice. The API answers `SERVICE_DISABLED_ERROR` until it is
+  switched on. Example: `examples/rest_api/perps/twap.py`.
 - Stops with a size, stops placed together with an order, and orders that wait
   for a price, on REST and ws-exec (Reya-Labs/reya-api-specs#148). The API
   answers `SERVICE_DISABLED_ERROR` until they are switched on.

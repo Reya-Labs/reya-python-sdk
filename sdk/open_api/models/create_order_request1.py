@@ -22,11 +22,14 @@ from typing import Any, Optional
 from sdk.open_api.models.create_order_request1_any_of import CreateOrderRequest1AnyOf
 from sdk.open_api.models.create_order_request1_any_of1 import CreateOrderRequest1AnyOf1
 from sdk.open_api.models.create_order_request1_any_of2 import CreateOrderRequest1AnyOf2
+from sdk.open_api.models.create_order_request1_any_of3 import CreateOrderRequest1AnyOf3
+from sdk.open_api.models.create_order_request1_any_of4 import CreateOrderRequest1AnyOf4
+from sdk.open_api.models.create_order_request1_any_of5 import CreateOrderRequest1AnyOf5
 from typing import Union, Any, List, Set, TYPE_CHECKING, Optional, Dict
 from typing_extensions import Literal, Self
 from pydantic import Field
 
-CREATEORDERREQUEST1_ANY_OF_SCHEMAS = ["CreateOrderRequest1AnyOf", "CreateOrderRequest1AnyOf1", "CreateOrderRequest1AnyOf2", "object"]
+CREATEORDERREQUEST1_ANY_OF_SCHEMAS = ["CreateOrderRequest1AnyOf", "CreateOrderRequest1AnyOf1", "CreateOrderRequest1AnyOf2", "CreateOrderRequest1AnyOf3", "CreateOrderRequest1AnyOf4", "CreateOrderRequest1AnyOf5", "object"]
 
 class CreateOrderRequest1(BaseModel):
     """
@@ -39,13 +42,19 @@ class CreateOrderRequest1(BaseModel):
     anyof_schema_2_validator: Optional[CreateOrderRequest1AnyOf1] = None
     # data type: CreateOrderRequest1AnyOf2
     anyof_schema_3_validator: Optional[CreateOrderRequest1AnyOf2] = None
+    # data type: CreateOrderRequest1AnyOf3
+    anyof_schema_4_validator: Optional[CreateOrderRequest1AnyOf3] = None
+    # data type: CreateOrderRequest1AnyOf4
+    anyof_schema_5_validator: Optional[CreateOrderRequest1AnyOf4] = None
+    # data type: CreateOrderRequest1AnyOf5
+    anyof_schema_6_validator: Optional[CreateOrderRequest1AnyOf5] = None
     # data type: object
-    anyof_schema_4_validator: Optional[Any] = Field(default=None, description="`postOnlyMode` requires `postOnly: true`.")
+    anyof_schema_7_validator: Optional[Any] = Field(default=None, description="`postOnlyMode` requires `postOnly: true`.")
     if TYPE_CHECKING:
-        actual_instance: Optional[Union[CreateOrderRequest1AnyOf, CreateOrderRequest1AnyOf1, CreateOrderRequest1AnyOf2, object]] = None
+        actual_instance: Optional[Union[CreateOrderRequest1AnyOf, CreateOrderRequest1AnyOf1, CreateOrderRequest1AnyOf2, CreateOrderRequest1AnyOf3, CreateOrderRequest1AnyOf4, CreateOrderRequest1AnyOf5, object]] = None
     else:
         actual_instance: Any = None
-    any_of_schemas: Set[str] = { "CreateOrderRequest1AnyOf", "CreateOrderRequest1AnyOf1", "CreateOrderRequest1AnyOf2", "object" }
+    any_of_schemas: Set[str] = { "CreateOrderRequest1AnyOf", "CreateOrderRequest1AnyOf1", "CreateOrderRequest1AnyOf2", "CreateOrderRequest1AnyOf3", "CreateOrderRequest1AnyOf4", "CreateOrderRequest1AnyOf5", "object" }
 
     model_config = {
         "validate_assignment": True,
@@ -84,15 +93,33 @@ class CreateOrderRequest1(BaseModel):
         else:
             return v
 
+        # validate data type: CreateOrderRequest1AnyOf3
+        if not isinstance(v, CreateOrderRequest1AnyOf3):
+            error_messages.append(f"Error! Input type `{type(v)}` is not `CreateOrderRequest1AnyOf3`")
+        else:
+            return v
+
+        # validate data type: CreateOrderRequest1AnyOf4
+        if not isinstance(v, CreateOrderRequest1AnyOf4):
+            error_messages.append(f"Error! Input type `{type(v)}` is not `CreateOrderRequest1AnyOf4`")
+        else:
+            return v
+
+        # validate data type: CreateOrderRequest1AnyOf5
+        if not isinstance(v, CreateOrderRequest1AnyOf5):
+            error_messages.append(f"Error! Input type `{type(v)}` is not `CreateOrderRequest1AnyOf5`")
+        else:
+            return v
+
         # validate data type: object
         try:
-            instance.anyof_schema_4_validator = v
+            instance.anyof_schema_7_validator = v
             return v
         except (ValidationError, ValueError) as e:
             error_messages.append(str(e))
         if error_messages:
             # no match
-            raise ValueError("No match found when setting the actual_instance in CreateOrderRequest1 with anyOf schemas: CreateOrderRequest1AnyOf, CreateOrderRequest1AnyOf1, CreateOrderRequest1AnyOf2, object. Details: " + ", ".join(error_messages))
+            raise ValueError("No match found when setting the actual_instance in CreateOrderRequest1 with anyOf schemas: CreateOrderRequest1AnyOf, CreateOrderRequest1AnyOf1, CreateOrderRequest1AnyOf2, CreateOrderRequest1AnyOf3, CreateOrderRequest1AnyOf4, CreateOrderRequest1AnyOf5, object. Details: " + ", ".join(error_messages))
         else:
             return v
 
@@ -123,19 +150,37 @@ class CreateOrderRequest1(BaseModel):
             return instance
         except (ValidationError, ValueError) as e:
              error_messages.append(str(e))
+        # anyof_schema_4_validator: Optional[CreateOrderRequest1AnyOf3] = None
+        try:
+            instance.actual_instance = CreateOrderRequest1AnyOf3.from_json(json_str)
+            return instance
+        except (ValidationError, ValueError) as e:
+             error_messages.append(str(e))
+        # anyof_schema_5_validator: Optional[CreateOrderRequest1AnyOf4] = None
+        try:
+            instance.actual_instance = CreateOrderRequest1AnyOf4.from_json(json_str)
+            return instance
+        except (ValidationError, ValueError) as e:
+             error_messages.append(str(e))
+        # anyof_schema_6_validator: Optional[CreateOrderRequest1AnyOf5] = None
+        try:
+            instance.actual_instance = CreateOrderRequest1AnyOf5.from_json(json_str)
+            return instance
+        except (ValidationError, ValueError) as e:
+             error_messages.append(str(e))
         # deserialize data into object
         try:
             # validation
-            instance.anyof_schema_4_validator = json.loads(json_str)
+            instance.anyof_schema_7_validator = json.loads(json_str)
             # assign value to actual_instance
-            instance.actual_instance = instance.anyof_schema_4_validator
+            instance.actual_instance = instance.anyof_schema_7_validator
             return instance
         except (ValidationError, ValueError) as e:
             error_messages.append(str(e))
 
         if error_messages:
             # no match
-            raise ValueError("No match found when deserializing the JSON string into CreateOrderRequest1 with anyOf schemas: CreateOrderRequest1AnyOf, CreateOrderRequest1AnyOf1, CreateOrderRequest1AnyOf2, object. Details: " + ", ".join(error_messages))
+            raise ValueError("No match found when deserializing the JSON string into CreateOrderRequest1 with anyOf schemas: CreateOrderRequest1AnyOf, CreateOrderRequest1AnyOf1, CreateOrderRequest1AnyOf2, CreateOrderRequest1AnyOf3, CreateOrderRequest1AnyOf4, CreateOrderRequest1AnyOf5, object. Details: " + ", ".join(error_messages))
         else:
             return instance
 
@@ -149,7 +194,7 @@ class CreateOrderRequest1(BaseModel):
         else:
             return json.dumps(self.actual_instance)
 
-    def to_dict(self) -> Optional[Union[Dict[str, Any], CreateOrderRequest1AnyOf, CreateOrderRequest1AnyOf1, CreateOrderRequest1AnyOf2, object]]:
+    def to_dict(self) -> Optional[Union[Dict[str, Any], CreateOrderRequest1AnyOf, CreateOrderRequest1AnyOf1, CreateOrderRequest1AnyOf2, CreateOrderRequest1AnyOf3, CreateOrderRequest1AnyOf4, CreateOrderRequest1AnyOf5, object]]:
         """Returns the dict representation of the actual instance"""
         if self.actual_instance is None:
             return None

@@ -7,7 +7,7 @@ from sdk.async_exec_api.cancel_reason import CancelReason
 class PlacedTrigger(BaseModel): 
   order_id: str = Field(alias='''orderId''')
   order_type: TriggerOrderType = Field(alias='''orderType''')
-  status: OrderStatus = Field(description='''OPEN includes partially filled resting orders, armed protective stops and their resting children, and trigger orders that still wait. FILLED and CANCELLED are terminal states. Use Order.triggered to tell an order that waits for its trigger from one that is in the book. Requests rejected before order creation return errors, not order-status rows.''')
+  status: OrderStatus = Field(description='''OPEN includes partially filled resting orders, armed protective stops and their resting children, trigger orders that still wait, and TWAPs that still run. FILLED and CANCELLED are terminal states. Use Order.triggered to tell an order that waits for its trigger from one that is in the book. Requests rejected before order creation return errors, not order-status rows.''')
   cancel_reason: Optional[CancelReason] = Field(description='''Machine-readable cancellation reason. Present only on CANCELLED orders and may be omitted when unavailable. See Cancellation reasons in the REST API Order Entry section for per-code meanings and handling.''', default=None, alias='''cancelReason''')
   cancel_reason_message: Optional[str] = Field(description='''Human-readable explanation of `cancelReason`. Present only when `cancelReason` is present.''', default=None, alias='''cancelReasonMessage''')
   additional_properties: Optional[dict[str, Any]] = Field(default=None, exclude=True)

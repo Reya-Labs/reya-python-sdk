@@ -50,7 +50,10 @@ __all__ = [
     "CreateOrderRequest1AnyOf",
     "CreateOrderRequest1AnyOf1",
     "CreateOrderRequest1AnyOf2",
-    "CreateOrderRequest1AnyOf3Not",
+    "CreateOrderRequest1AnyOf3",
+    "CreateOrderRequest1AnyOf4",
+    "CreateOrderRequest1AnyOf5",
+    "CreateOrderRequest1AnyOf6Not",
     "CreateOrderResponse",
     "CursorPaginationMeta",
     "Depth",
@@ -145,6 +148,8 @@ __all__ = [
     "TriggerDirection",
     "TriggerModifyOrderRequest",
     "TriggerOrderType",
+    "TwapOrderType",
+    "TwapSchedule",
     "UpdateLeverageRequest",
     "UpdateLeverageResponse",
     "WalletConfiguration",
@@ -188,7 +193,10 @@ from sdk.open_api.models.create_order_request1 import CreateOrderRequest1 as Cre
 from sdk.open_api.models.create_order_request1_any_of import CreateOrderRequest1AnyOf as CreateOrderRequest1AnyOf
 from sdk.open_api.models.create_order_request1_any_of1 import CreateOrderRequest1AnyOf1 as CreateOrderRequest1AnyOf1
 from sdk.open_api.models.create_order_request1_any_of2 import CreateOrderRequest1AnyOf2 as CreateOrderRequest1AnyOf2
-from sdk.open_api.models.create_order_request1_any_of3_not import CreateOrderRequest1AnyOf3Not as CreateOrderRequest1AnyOf3Not
+from sdk.open_api.models.create_order_request1_any_of3 import CreateOrderRequest1AnyOf3 as CreateOrderRequest1AnyOf3
+from sdk.open_api.models.create_order_request1_any_of4 import CreateOrderRequest1AnyOf4 as CreateOrderRequest1AnyOf4
+from sdk.open_api.models.create_order_request1_any_of5 import CreateOrderRequest1AnyOf5 as CreateOrderRequest1AnyOf5
+from sdk.open_api.models.create_order_request1_any_of6_not import CreateOrderRequest1AnyOf6Not as CreateOrderRequest1AnyOf6Not
 from sdk.open_api.models.create_order_response import CreateOrderResponse as CreateOrderResponse
 from sdk.open_api.models.cursor_pagination_meta import CursorPaginationMeta as CursorPaginationMeta
 from sdk.open_api.models.depth import Depth as Depth
@@ -283,6 +291,8 @@ from sdk.open_api.models.transfer_type import TransferType as TransferType
 from sdk.open_api.models.trigger_direction import TriggerDirection as TriggerDirection
 from sdk.open_api.models.trigger_modify_order_request import TriggerModifyOrderRequest as TriggerModifyOrderRequest
 from sdk.open_api.models.trigger_order_type import TriggerOrderType as TriggerOrderType
+from sdk.open_api.models.twap_order_type import TwapOrderType as TwapOrderType
+from sdk.open_api.models.twap_schedule import TwapSchedule as TwapSchedule
 from sdk.open_api.models.update_leverage_request import UpdateLeverageRequest as UpdateLeverageRequest
 from sdk.open_api.models.update_leverage_response import UpdateLeverageResponse as UpdateLeverageResponse
 from sdk.open_api.models.wallet_configuration import WalletConfiguration as WalletConfiguration

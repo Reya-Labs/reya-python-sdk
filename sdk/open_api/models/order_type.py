@@ -20,7 +20,7 @@ from typing_extensions import Self
 
 class OrderType(str, Enum):
     """
-    Order type aligned with the on-chain `OrderDetails.orderType` enum: LIMIT = limit order, STOP_LOSS = stop-loss trigger order, TAKE_PROFIT = take-profit trigger order.
+    Order type aligned with the on-chain `OrderDetails.orderType` enum: LIMIT (0) = limit order, STOP_LOSS (1) = stop-loss trigger order, TAKE_PROFIT (2) = take-profit trigger order, TWAP (3) = order worked off in slices over time.
     """
 
     """
@@ -29,6 +29,7 @@ class OrderType(str, Enum):
     LIMIT = 'LIMIT'
     STOP_LOSS = 'STOP_LOSS'
     TAKE_PROFIT = 'TAKE_PROFIT'
+    TWAP = 'TWAP'
 
     @classmethod
     def from_json(cls, json_str: str) -> Self:

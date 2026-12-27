@@ -25,6 +25,7 @@ from sdk.open_api.models.order_type import OrderType
 from sdk.open_api.models.post_only_mode import PostOnlyMode
 from sdk.open_api.models.time_in_force import TimeInForce
 from sdk.open_api.models.trigger_direction import TriggerDirection
+from sdk.open_api.models.twap_schedule import TwapSchedule
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -43,8 +44,9 @@ class CreateOrderRequest(BaseModel):
     trigger_px: Optional[Annotated[str, Field(strict=True)]] = Field(default=None, alias="triggerPx")
     trigger_direction: Optional[TriggerDirection] = Field(default=None, alias="triggerDirection")
     attached_triggers: Optional[Annotated[List[AttachedTrigger], Field(min_length=1, max_length=2)]] = Field(default=None, description="Stops placed together with this order; all of them are accepted or none. On a LIMIT: at most one STOP_LOSS and one TAKE_PROFIT that protect what it fills. On a STOP_LOSS or TAKE_PROFIT: the one stop of the other type it is paired with. See POST /v2/createOrder, Attached stops and pairs.", alias="attachedTriggers")
-    reduce_only: Optional[StrictBool] = Field(default=None, description="Reduce-only intent. Required only for perp IOC orders. Omit this field for every other order class: perp GTC/GTT, STOP_LOSS/TAKE_PROFIT, and all spot orders. Sending the field, including `false`, for those order classes is rejected with `INPUT_VALIDATION_ERROR`. Omitted values map to `false` in the signed on-chain `OrderDetails.reduceOnly` field.", alias="reduceOnly")
-    post_only: Optional[StrictBool] = Field(default=None, description="Post-only (maker-only) intent for LIMIT GTC/GTT orders; rejected on IOC. Omit for STOP_LOSS/TAKE_PROFIT, including false: triggers sign OrderDetails.postOnly=false. A post-only LIMIT that would cross is rejected with POST_ONLY_WOULD_CROSS_ERROR unless `postOnlyMode` is `SLIDE`.", alias="postOnly")
+    twap: Optional[TwapSchedule] = None
+    reduce_only: Optional[StrictBool] = Field(default=None, description="Reduce-only intent. Required only for perp IOC and TWAP orders. Omit this field for every other order class: perp GTC/GTT, STOP_LOSS/TAKE_PROFIT, and all spot orders. Sending the field, including `false`, for those order classes is rejected with `INPUT_VALIDATION_ERROR`. Omitted values map to `false` in the signed on-chain `OrderDetails.reduceOnly` field.", alias="reduceOnly")
+    post_only: Optional[StrictBool] = Field(default=None, description="Post-only (maker-only) intent for LIMIT GTC/GTT orders; rejected on IOC and TWAP. Omit for STOP_LOSS/TAKE_PROFIT, including false: triggers sign OrderDetails.postOnly=false. A post-only LIMIT that would cross is rejected with POST_ONLY_WOULD_CROSS_ERROR unless `postOnlyMode` is `SLIDE`.", alias="postOnly")
     post_only_mode: Optional[PostOnlyMode] = Field(default=None, alias="postOnlyMode")
     signature: StrictStr = Field(description="EIP-712 signature over the `Order(uint256 verifyingChainId, uint256 deadline, OrderDetails order)` envelope. See the EIP-712 signing reference in the Reya docs (https://docs.reya.xyz/developers/readme/signatures-and-nonces) for the exact typehash string and signing algorithm.")
     nonce: StrictStr = Field(description="Monotonically increasing per-signer nonce. Maps to on-chain `OrderDetails.nonce`.")
@@ -53,7 +55,7 @@ class CreateOrderRequest(BaseModel):
     expires_after: Optional[Annotated[int, Field(strict=True, ge=0)]] = Field(default=None, alias="expiresAfter")
     client_order_id: Optional[StrictStr] = Field(default=None, description="Client-provided correlation ID, signed as OrderDetails.clientOrderId (uint64). Omit when unused; otherwise send a non-zero decimal string to preserve precision.", alias="clientOrderId")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["exchangeId", "symbol", "accountId", "isBuy", "limitPx", "qty", "orderType", "timeInForce", "triggerPx", "triggerDirection", "attachedTriggers", "reduceOnly", "postOnly", "postOnlyMode", "signature", "nonce", "signerWallet", "deadline", "expiresAfter", "clientOrderId"]
+    __properties: ClassVar[List[str]] = ["exchangeId", "symbol", "accountId", "isBuy", "limitPx", "qty", "orderType", "timeInForce", "triggerPx", "triggerDirection", "attachedTriggers", "twap", "reduceOnly", "postOnly", "postOnlyMode", "signature", "nonce", "signerWallet", "deadline", "expiresAfter", "clientOrderId"]
 
     @field_validator('symbol')
     def symbol_validate_regular_expression(cls, value):
@@ -144,6 +146,9 @@ class CreateOrderRequest(BaseModel):
                 if _item_attached_triggers:
                     _items.append(_item_attached_triggers.to_dict())
             _dict['attachedTriggers'] = _items
+        # override the default output from pydantic by calling `to_dict()` of twap
+        if self.twap:
+            _dict['twap'] = self.twap.to_dict()
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
@@ -172,6 +177,7 @@ class CreateOrderRequest(BaseModel):
             "triggerPx": obj.get("triggerPx"),
             "triggerDirection": obj.get("triggerDirection"),
             "attachedTriggers": [AttachedTrigger.from_dict(_item) for _item in obj["attachedTriggers"]] if obj.get("attachedTriggers") is not None else None,
+            "twap": TwapSchedule.from_dict(obj["twap"]) if obj.get("twap") is not None else None,
             "reduceOnly": obj.get("reduceOnly"),
             "postOnly": obj.get("postOnly"),
             "postOnlyMode": obj.get("postOnlyMode"),

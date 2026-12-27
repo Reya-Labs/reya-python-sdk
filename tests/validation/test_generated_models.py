@@ -99,6 +99,8 @@ CANCEL_REASONS = {
     # the rest of an entry goes with a stop of its that fired.
     "ENTRY_NOT_FILLED",
     "ATTACHED_STOP_FIRED",
+    # The last slice of a TWAP is done and something is left.
+    "TWAP_SHORTFALL",
 }
 
 EXECUTION_TYPES = {"ORDER_MATCH", "LIQUIDATION", "ADL", "MARKET_CLOSE"}
