@@ -7,6 +7,7 @@ Try them on devnet1 first.
 |---|---|---|
 | [`mark_feed.py`](./mark_feed.py) | A reconnecting, staleness-aware mark-price feed for one perp market. | No |
 | [`price_cross_entry.py`](./price_cross_entry.py) | Enters once when the mark crosses a level, then arms a stop-loss on the whole position. | Yes: the client loads it from `.env`. A dry run signs and sends nothing. |
+| [`chase_limit_order.py`](./chase_limit_order.py) | Rests a post-only order at the best price on its own side and follows that price until it fills. | Yes. A dry run signs and sends nothing. |
 
 ## The mark and how fast this reacts
 
@@ -71,3 +72,33 @@ minute with a burst of 5 per account.
 - **Take-profit:** add a `TAKE_PROFIT`; it forms an OCO pair with the stop.
 - **Pairs:** give each leg its own entry and its own stop. A stop fires on its own market's mark, so a
   rule like "close both legs when ETH hits X" needs your program to send the second leg's close.
+
+## `chase_limit_order.py`
+
+```bash
+python -m examples.strategies.chase_limit_order --symbol ETHRUSDPERP --side buy --qty 0.01 \
+    --max-distance-pct 1          # dry run; add --live to send
+```
+
+A "chase" order, run by your program. The venue sees an ordinary post-only limit order that is modified
+now and then. Every five seconds it reads the book and:
+
+1. **Leaves out your own orders**, so that it follows other people's best price and not its own.
+2. **Joins that price** with `modify_order` when it moved, and never steps ahead of it. A price counts only
+   if it was already there five seconds earlier: an order shown for a moment doesn't pull yours along.
+3. **Stays within `--max-distance-pct`** (default 1, at most 5) of the price it started at. There it rests,
+   and follows again when the best price comes back.
+4. **Sets the expiry an hour ahead** with every modify, and renews it when ten minutes are left. If you stop
+   the program, the order stays at its last price and expires within the hour.
+
+It ends when the order fills or is cancelled, when somebody else changed it, or when a modify is refused for
+a reason that won't pass. What to know about `modify_order` here:
+
+- It keeps the order's ID and restates its **total** size, filled part included. A fill at the same moment
+  can't make the order bigger: a total that isn't above what has filled is refused.
+- A post-only modify that would cross is refused, and the order stays where it was.
+- Any modify but a smaller size costs the order its place in the queue.
+- Time in force can't change, so the order is GTT from the start. The engine takes a GTT order off the book
+  60 seconds before its expiry.
+- Creates and modifies share one budget: 60 a minute with a burst of 5 on the Standard tier. One chase uses at
+  most 12.

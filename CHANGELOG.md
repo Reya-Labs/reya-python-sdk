@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `examples/strategies/chase_limit_order.py`: a post-only limit order that follows the best price on its own
+  side with `modify_order`, at most every five seconds and never past a maximum distance.
 - Stops with a size, stops placed together with an order, and orders that wait
   for a price, on REST and ws-exec (Reya-Labs/reya-api-specs#148). The API
   answers `SERVICE_DISABLED_ERROR` until they are switched on.
