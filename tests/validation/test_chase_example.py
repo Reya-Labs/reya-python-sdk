@@ -59,6 +59,7 @@ class _Venue:
             expires_after=None,
             limit_px="100",
             order_id="7",
+            post_only=True,
             qty="1",
             side=SimpleNamespace(value="B"),
             status=SimpleNamespace(value="OPEN"),
@@ -69,7 +70,10 @@ class _Venue:
         self.markets = self
 
     async def get_open_orders(self):
-        return [self.order] if self.order.status.value == "OPEN" else []
+        # An order of another market has the same ID: they are unique per market only.
+        other = SimpleNamespace(**{**vars(self.order), "limit_px": "3", "symbol": "SOLRUSDPERP"})
+        other.status = SimpleNamespace(value="OPEN")
+        return [other, self.order] if self.order.status.value == "OPEN" else [other]
 
     async def get_order_history(self):
         return SimpleNamespace(data=[self.order])
@@ -130,14 +134,61 @@ def test_follows_with_the_whole_order_restated_until_it_fills(monkeypatch):
     assert sent.time_in_force is TimeInForce.GTT and sent.expires_after == 1_800_003_600
 
 
-def test_ends_when_somebody_else_changed_the_order(monkeypatch):
+@pytest.mark.parametrize(("field", "value"), [("limit_px", "95"), ("qty", "0.5"), ("post_only", False)])
+def test_ends_when_somebody_else_changed_the_order(monkeypatch, field: str, value: object):
     venue = _Venue()
 
     def changes():
-        venue.order.limit_px = "95"
+        setattr(venue.order, field, value)
 
     assert _run(monkeypatch, venue, [_wait, changes]) == 1
     assert not venue.modifies
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        TimeoutError(),
+        ApiException(status=503),
+        ApiException(status=400, body='{"error": "ORDER_OUTCOME_UNKNOWN_ERROR"}'),
+        ApiException(status=400, body='{"error": "POST_ONLY_WOULD_CROSS_ERROR"}'),
+    ],
+)
+def test_a_placement_that_failed_is_not_sent_again_nor_followed(monkeypatch, failure: Exception):
+    sent = []
+
+    class Client(_Venue):
+        """The venue, with what `main` reads before it places the order."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.order.status.value = "CANCELLED"
+            self.reference = self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def start(self):
+            """Nothing to connect to."""
+
+        async def get_perp_market_definitions(self):
+            return [SimpleNamespace(min_order_qty="0.01", qty_step_size="0.01", symbol=SYMBOL, tick_size="0.1")]
+
+        async def create_limit_order(self, params):
+            sent.append(params)
+            raise failure
+
+    async def never(*_args):
+        raise AssertionError("it follows an order it does not know")
+
+    monkeypatch.setattr(CHASE, "ReyaTradingClient", Client)
+    monkeypatch.setattr(CHASE, "chase", never)
+    args = CHASE.parse_args(["--symbol", SYMBOL, "--side", "buy", "--qty", "1", "--live"])
+    assert asyncio.run(CHASE.main(args)) == 1
+    assert len(sent) == 1
 
 
 @pytest.mark.parametrize(("code", "ends"), [("POST_ONLY_WOULD_CROSS_ERROR", False), ("ACCOUNT_SUSPENDED_ERROR", True)])

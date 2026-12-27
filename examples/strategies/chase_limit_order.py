@@ -45,7 +45,7 @@ from sdk.open_api.models.time_in_force import TimeInForce
 from sdk.reya_rest_api import ReyaTradingClient
 from sdk.reya_rest_api.models.orders import LimitOrderParameters, ModifyOrderParameters
 
-from .price_cross_entry import error_code, new_client_order_id, round_down, round_up, wire
+from .price_cross_entry import error_code, new_client_order_id, round_down, round_up, send_entry, wire
 
 logger = logging.getLogger("chase_limit_order")
 
@@ -99,14 +99,15 @@ def next_price(now: set[Decimal], before: set[Decimal], is_buy: bool, limit: Dec
     return min(max(settled), limit) if is_buy else max(min(settled), limit)
 
 
-async def find_order(client: ReyaTradingClient, order_id: str) -> tuple[Order | None, list[Order]]:
+async def find_order(client: ReyaTradingClient, symbol: str, order_id: str) -> tuple[Order | None, list[Order]]:
+    """The order and all open ones. Order IDs are unique per market only."""
     orders = await client.get_open_orders()
-    return next((order for order in orders if order.order_id == order_id), None), orders
+    return next((order for order in orders if (order.symbol, order.order_id) == (symbol, order_id)), None), orders
 
 
-async def why_it_ended(client: ReyaTradingClient, order_id: str) -> str:
+async def why_it_ended(client: ReyaTradingClient, symbol: str, order_id: str) -> str:
     for order in (await client.get_order_history()).data:
-        if order.order_id == order_id and order.status.value != "OPEN":
+        if (order.symbol, order.order_id) == (symbol, order_id) and order.status.value != "OPEN":
             reason = f" ({order.cancel_reason.value})" if order.cancel_reason else ""
             return f"{order.status.value}{reason}, filled {order.cum_qty or '0'} of {order.qty}"
     return "no longer open"
@@ -118,17 +119,18 @@ async def chase(client: ReyaTradingClient, order: LimitOrderParameters, order_id
     while True:
         await asyncio.sleep(CHECK_EVERY_S)
         try:
-            resting, own = await find_order(client, order_id)
+            resting, own = await find_order(client, order.symbol, order_id)
             depth = await client.markets.get_market_depth(order.symbol)
         except Exception:  # pylint: disable=broad-exception-caught
             logger.warning("read failed; the order rests where it is", exc_info=True)
             before = set()
             continue
         if resting is None:
-            logger.info("the order is over: %s", await why_it_ended(client, order_id))
+            logger.info("the order is over: %s", await why_it_ended(client, order.symbol, order_id))
             return 0
         state = Resting(Decimal(resting.limit_px), resting.expires_after or 0)
-        if state not in asked or Decimal(resting.qty or "0") != Decimal(order.qty):
+        is_same_size = Decimal(resting.qty or "0") == Decimal(order.qty)
+        if state not in asked or not is_same_size or resting.post_only is False:
             # None of the states this chase asked for: leave the order to whoever changed it.
             logger.warning("somebody else changed the order; it rests at %s", resting.limit_px)
             return 1
@@ -211,7 +213,10 @@ async def main(args: argparse.Namespace) -> int:
             logger.info("DRY RUN, nothing sent. It would follow to %s at most: %s", wire(limit), order)
             return 0
 
-        response = await client.create_limit_order(order)
+        # Never sent twice: without an answer it may rest, and `send_entry` says how to look for it.
+        response = await send_entry(client, order)
+        if response is None:
+            return 1
         logger.info("order %s rests at %s; following to %s at most", response.order_id, order.limit_px, wire(limit))
         try:
             return await chase(client, order, response.order_id, limit)
