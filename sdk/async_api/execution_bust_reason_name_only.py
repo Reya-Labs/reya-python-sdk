@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import Dict, Optional, Any
 from pydantic import BaseModel, Field
-from sdk.async_api.anonymous_schema81 import AnonymousSchema81
+from sdk.async_api.anonymous_schema85 import AnonymousSchema85
 class ExecutionBustReasonNameOnly(BaseModel): 
-  reason_name: AnonymousSchema81 = Field(alias='''reasonName''')
+  reason_name: AnonymousSchema85 = Field(alias='''reasonName''')

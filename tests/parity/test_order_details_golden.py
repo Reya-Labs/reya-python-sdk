@@ -15,7 +15,12 @@ import pytest
 from eth_abi import encode
 from eth_utils import keccak
 
-from sdk.reya_rest_api.auth.signatures import _ORDER_DETAILS_TYPE, FULL_POSITION_STOP_SENTINEL
+from sdk.reya_rest_api.auth.signatures import (
+    _ORDER_DETAILS_TYPE,
+    FULL_POSITION_STOP_SENTINEL,
+    OrderTypeInt,
+    TimeInForceInt,
+)
 
 pytestmark = pytest.mark.offline
 
@@ -154,6 +159,29 @@ def test_stop_struct_hash_matches_on_chain_golden_vector(order: dict, golden: st
         "The SDK EIP-712 OrderDetails definition has drifted from the on-chain "
         "OrderDetails typehash, or the full-position sentinel is being scaled."
     )
+
+
+def test_twap_struct_hash_matches_on_chain_golden_vector() -> None:
+    """A TWAP signs its own order type, the total of its slices, a GTT expiry and no
+    trigger price (`test_hashOrderDetails_GoldenVector_Twap` in the same contract test)."""
+    twap = {
+        "accountId": 4_024,
+        "marketId": 9,
+        "exchangeId": 4,
+        "orderType": int(OrderTypeInt.TWAP),
+        "quantity": 3 * 10**18,
+        "limitPrice": 105 * 10**18,
+        "triggerPrice": 0,
+        "timeInForce": int(TimeInForceInt.GTT),
+        "clientOrderId": 90_213,
+        "reduceOnly": False,
+        "postOnly": False,
+        "expiresAfter": 1_800_003_600,
+        "signer": "0x0000000000000000000000000000000000d00d1e",
+        "nonce": 1_700_000_004,
+    }
+    digest = "0x" + _hash_order_details(_ORDER_DETAILS_TYPE, twap).hex()
+    assert digest == "0xfb0d642756e2aefc4af032a3ae14d18328877891df642420cbdd5405451b0710"
 
 
 @pytest.mark.trigger

@@ -47,7 +47,12 @@ from sdk.async_exec_api.modify_order_response import ModifyOrderResponse as WsMo
 from sdk.async_exec_api.trigger_modify_order_request import TriggerModifyOrderRequest as WsTriggerModifyOrderRequest
 from sdk.reya_rest_api.attached_stops import require_stops_placed
 from sdk.reya_rest_api.client import ReyaTradingClient
-from sdk.reya_rest_api.models.orders import LimitOrderParameters, ModifyOrderParameters, TriggerOrderParameters
+from sdk.reya_rest_api.models.orders import (
+    LimitOrderParameters,
+    ModifyOrderParameters,
+    TriggerOrderParameters,
+    TwapOrderParameters,
+)
 
 logger = logging.getLogger("reya.ws_exec")
 
@@ -364,6 +369,13 @@ class ReyaWsExecClient:
         req = WsCreateOrderRequest(**payload)
         envelope = await self._send_and_await("createOrder", req)
         return require_stops_placed(payload, WsCreateOrderResponse.model_validate(envelope))
+
+    async def create_twap_order(self, params: TwapOrderParameters) -> WsCreateOrderResponse:
+        """Send a createOrder (TWAP) request and await the response."""
+        payload, _nonce = self._rest.build_create_twap_order_payload(params)
+        req = WsCreateOrderRequest(**payload)
+        envelope = await self._send_and_await("createOrder", req)
+        return WsCreateOrderResponse.model_validate(envelope)
 
     async def cancel_order(
         self,

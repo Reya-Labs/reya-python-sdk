@@ -1,4 +1,4 @@
 from enum import Enum
 
 class AnonymousSchema88(Enum): 
-  UNAUTHORIZED = "Unauthorized"
+  EXCHANGE_NOT_FOUND = "ExchangeNotFound"

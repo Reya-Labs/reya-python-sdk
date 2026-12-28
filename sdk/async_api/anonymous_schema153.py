@@ -1,4 +1,4 @@
 from enum import Enum
 
-class AnonymousSchema149(Enum): 
+class AnonymousSchema153(Enum): 
   COLLATERAL_CAP_EXCEEDED = "CollateralCapExceeded"

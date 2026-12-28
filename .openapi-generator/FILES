@@ -29,7 +29,11 @@ sdk/open_api/models/create_order_request1.py
 sdk/open_api/models/create_order_request1_any_of.py
 sdk/open_api/models/create_order_request1_any_of1.py
 sdk/open_api/models/create_order_request1_any_of2.py
+sdk/open_api/models/create_order_request1_any_of3.py
 sdk/open_api/models/create_order_request1_any_of3_not.py
+sdk/open_api/models/create_order_request1_any_of4.py
+sdk/open_api/models/create_order_request1_any_of5.py
+sdk/open_api/models/create_order_request1_any_of6_not.py
 sdk/open_api/models/create_order_response.py
 sdk/open_api/models/cursor_pagination_meta.py
 sdk/open_api/models/depth.py
@@ -124,6 +128,8 @@ sdk/open_api/models/transfer_type.py
 sdk/open_api/models/trigger_direction.py
 sdk/open_api/models/trigger_modify_order_request.py
 sdk/open_api/models/trigger_order_type.py
+sdk/open_api/models/twap_order_type.py
+sdk/open_api/models/twap_schedule.py
 sdk/open_api/models/update_leverage_request.py
 sdk/open_api/models/update_leverage_response.py
 sdk/open_api/models/wallet_configuration.py

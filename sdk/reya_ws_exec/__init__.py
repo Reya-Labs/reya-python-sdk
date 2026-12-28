@@ -7,8 +7,8 @@ opaque request id.
 
 This package provides :class:`ReyaWsExecClient`, which mirrors the
 :class:`sdk.reya_rest_api.ReyaTradingClient` order-entry surface
-(``create_limit_order``, ``create_trigger_order``, ``cancel_order``,
-``mass_cancel``) so users never need to hand-craft signatures or wire
+(``create_limit_order``, ``create_trigger_order``, ``create_twap_order``,
+``cancel_order``, ``mass_cancel``) so users never need to hand-craft signatures or wire
 envelopes. Per-wallet nonce state is shared with ``ReyaTradingClient`` so
 REST and WS-exec calls from the same process cannot collide on nonces.
 """

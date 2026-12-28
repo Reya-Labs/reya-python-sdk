@@ -1,4 +1,4 @@
 from enum import Enum
 
 class AnonymousSchema111(Enum): 
-  STALE_PRICE_DETECTED = "StalePriceDetected"
+  PRICE_DEVIATION_TOO_LARGE = "PriceDeviationTooLarge"

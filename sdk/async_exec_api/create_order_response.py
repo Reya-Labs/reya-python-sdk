@@ -5,7 +5,7 @@ from sdk.async_exec_api.order_status import OrderStatus
 from sdk.async_exec_api.cancel_reason import CancelReason
 from sdk.async_exec_api.placed_trigger import PlacedTrigger
 class CreateOrderResponse(BaseModel): 
-  status: OrderStatus = Field(description='''OPEN includes partially filled resting orders, armed protective stops and their resting children, and trigger orders that still wait. FILLED and CANCELLED are terminal states. Use Order.triggered to tell an order that waits for its trigger from one that is in the book. Requests rejected before order creation return errors, not order-status rows.''')
+  status: OrderStatus = Field(description='''OPEN includes partially filled resting orders, armed protective stops and their resting children, trigger orders that still wait, and TWAPs that still run. FILLED and CANCELLED are terminal states. Use Order.triggered to tell an order that waits for its trigger from one that is in the book. Requests rejected before order creation return errors, not order-status rows.''')
   exec_qty: Optional[str] = Field(default=None, alias='''execQty''')
   cum_qty: Optional[str] = Field(default=None, alias='''cumQty''')
   avg_fill_px: Optional[str] = Field(default=None, alias='''avgFillPx''')

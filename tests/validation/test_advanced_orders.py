@@ -1,5 +1,5 @@
 # pylint: disable=protected-access,redefined-outer-name
-"""Stops with a size, stops placed together with an order, and orders that wait for a price.
+"""Stops with a size, stops placed together with an order, orders that wait for a price, and TWAPs.
 
 Offline: builds payloads with a fixed key and a hand-seeded market map. Each signature is
 checked the way the API checks it: the signed order is put together again from the wire
@@ -24,6 +24,7 @@ from sdk.async_exec_api.create_order_request import CreateOrderRequest as WsExec
 from sdk.open_api.models.create_order_request import CreateOrderRequest
 from sdk.open_api.models.create_order_response import CreateOrderResponse
 from sdk.open_api.models.limit_modify_order_request import LimitModifyOrderRequest
+from sdk.open_api.models.order import Order
 from sdk.open_api.models.order_type import OrderType
 from sdk.open_api.models.time_in_force import TimeInForce
 from sdk.open_api.models.trigger_direction import TriggerDirection
@@ -36,6 +37,7 @@ from sdk.reya_rest_api.models import (
     LimitOrderParameters,
     ModifyOrderParameters,
     TriggerOrderParameters,
+    TwapOrderParameters,
 )
 from sdk.reya_ws_exec import ReyaWsExecClient
 from tests.offline_clock import OFFLINE_CLOCK_S
@@ -98,13 +100,26 @@ def _stop(**overrides: Any) -> TriggerOrderParameters:
     return TriggerOrderParameters(**{**fields, **overrides})
 
 
+def _twap(**overrides: Any) -> TwapOrderParameters:
+    fields: dict[str, Any] = {
+        "symbol": PERP_SYMBOL,
+        "is_buy": True,
+        "qty": "10",
+        "limit_px": "2100",
+        "duration_secs": 7_200,
+        "interval_secs": 60,
+        "reduce_only": False,
+    }
+    return TwapOrderParameters(**{**fields, **overrides})
+
+
 def _e18(value: str) -> int:
     return int(Decimal(value) * 10**18)
 
 
 def _signed_by(client: ReyaTradingClient, order: dict, quantity: int, deadline: int) -> str:
     """Who signed `order`, if `quantity` is what it signed."""
-    order_types = {"LIMIT": 0, "STOP_LOSS": 1, "TAKE_PROFIT": 2}
+    order_types = {"LIMIT": 0, "STOP_LOSS": 1, "TAKE_PROFIT": 2, "TWAP": 3}
     times_in_force = {"GTC": 0, "IOC": 1, "GTT": 2}
     message = encode_typed_data(
         full_message={
@@ -136,7 +151,7 @@ def _signed_by(client: ReyaTradingClient, order: dict, quantity: int, deadline: 
                     "triggerPrice": _e18(order.get("triggerPx", "0")),
                     "timeInForce": times_in_force[order["timeInForce"]],
                     "clientOrderId": 0,
-                    "reduceOnly": False,
+                    "reduceOnly": order.get("reduceOnly", False),
                     "postOnly": False,
                     "expiresAfter": order.get("expiresAfter", 0),
                     "signer": SIGNER,
@@ -237,6 +252,102 @@ def test_an_order_without_a_trigger_sends_none_of_the_new_fields(client: ReyaTra
     assert not {"triggerPx", "triggerDirection", "attachedTriggers"} & set(payload)
 
 
+# ── TWAPs ────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("is_buy", [True, False])
+@pytest.mark.parametrize("reduce_only", [True, False])
+def test_a_twap_signs_its_total_its_worst_price_and_the_whole_run(
+    client: ReyaTradingClient, is_buy: bool, reduce_only: bool
+) -> None:
+    payload, _ = client.build_create_twap_order_payload(_twap(is_buy=is_buy, reduce_only=reduce_only))
+
+    assert (payload["orderType"], payload["timeInForce"], payload["qty"]) == ("TWAP", "GTT", "10")
+    assert payload["reduceOnly"] is reduce_only
+    # Without one, the expiry covers the run and its settlement, with time to spare.
+    assert payload["expiresAfter"] > OFFLINE_CLOCK_S + 7_200 + 60
+    assert not {"triggerPx", "postOnly", "attachedTriggers"} & set(payload)
+    assert _signed_by(client, payload, _e18("10") if is_buy else -_e18("10"), payload["deadline"]) == SIGNER
+
+
+def test_a_twap_sends_the_schedule_that_was_asked_for(client: ReyaTradingClient) -> None:
+    payload, _ = client.build_create_twap_order_payload(_twap(slippage_bps=120, randomize=True))
+
+    assert payload["twap"] == {"durationSecs": 7_200, "intervalSecs": 60, "slippageBps": 120, "randomize": True}
+
+
+def test_a_twap_that_does_not_say_gets_the_defaults_of_the_api(client: ReyaTradingClient) -> None:
+    payload, _ = client.build_create_twap_order_payload(_twap())
+
+    assert payload["twap"] == {"durationSecs": 7_200, "intervalSecs": 60, "slippageBps": 50, "randomize": False}
+
+
+def test_a_twap_keeps_an_expiry_that_just_covers_it(client: ReyaTradingClient) -> None:
+    expires_after = OFFLINE_CLOCK_S + 7_200 + 60
+
+    payload, _ = client.build_create_twap_order_payload(_twap(expires_after=expires_after))
+    assert payload["expiresAfter"] == expires_after
+    with pytest.raises(ValueError, match="does not cover the whole TWAP"):
+        client.build_create_twap_order_payload(_twap(expires_after=expires_after - 1))
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        (_twap(symbol=SPOT_SYMBOL), "perp-only"),
+        (_twap(qty="0"), "qty must be positive"),
+        (_twap(limit_px="0"), "positive price"),
+        (_twap(reduce_only=None), "reduce_only must be a bool"),
+        (_twap(duration_secs=299), "durationSecs"),
+        (_twap(duration_secs=86_460), "durationSecs"),
+        (_twap(interval_secs=29), "intervalSecs"),
+        (_twap(interval_secs=0), "intervalSecs"),
+        (_twap(interval_secs=70), "whole multiple"),
+        (_twap(duration_secs=3_600, interval_secs=3_600), "at least 2 slices"),
+        (_twap(slippage_bps=301), "slippageBps"),
+        (_twap(slippage_bps=0), "slippageBps"),
+        (_twap(deadline=0), "deadline"),
+    ],
+)
+def test_a_bad_twap_uses_no_nonce(
+    client: ReyaTradingClient, params: TwapOrderParameters, message: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(client, "_get_next_nonce", lambda: pytest.fail("used a nonce"))
+
+    with pytest.raises(ValueError, match=message):
+        client.build_create_twap_order_payload(params)
+
+
+def test_a_running_twap_reads_back_with_its_schedule_and_its_progress() -> None:
+    schedule = {"durationSecs": 7_200, "intervalSecs": 60, "slippageBps": 50, "randomize": False}
+    order = Order.from_dict(
+        {
+            "exchangeId": 1,
+            "symbol": PERP_SYMBOL,
+            "accountId": 12345,
+            "orderId": "7",
+            "qty": "10",
+            "execQty": "0.1",
+            "cumQty": "4.2",
+            "avgFillPx": "2050.5",
+            "side": "B",
+            "limitPx": "2100",
+            "orderType": "TWAP",
+            "twap": schedule,
+            "triggered": False,
+            "timeInForce": "GTT",
+            "expiresAfter": OFFLINE_CLOCK_S + 9_000,
+            "status": "OPEN",
+            "createdAt": OFFLINE_CLOCK_S * 1000,
+            "lastUpdateAt": OFFLINE_CLOCK_S * 1000,
+        }
+    )
+
+    assert order is not None and order.twap is not None
+    assert (order.order_type, order.cum_qty, order.avg_fill_px) == (OrderType.TWAP, "4.2", "2050.5")
+    assert order.twap.to_dict() == schedule
+
+
 # ── Modifies ─────────────────────────────────────────────────────────────────
 
 
@@ -273,6 +384,22 @@ def test_a_modify_of_a_waiting_order_signs_its_trigger_price(client: ReyaTrading
     assert LimitModifyOrderRequest(**payload).trigger_px == "1890"
 
 
+def test_a_modify_of_a_twap_is_refused_before_a_nonce_is_used(
+    client: ReyaTradingClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(client, "_get_next_nonce", lambda: pytest.fail("used a nonce"))
+
+    with pytest.raises(ValueError, match="cancel it and place a new one"):
+        _modify(
+            client,
+            order_type=OrderType.TWAP,
+            time_in_force=TimeInForce.GTT,
+            expires_after=OFFLINE_CLOCK_S + 9_000,
+            post_only=False,
+            trigger_px=None,
+        )
+
+
 # ── The wire, and what is refused before a nonce is used ─────────────────────
 
 
@@ -282,13 +409,16 @@ def test_a_modify_of_a_waiting_order_signs_its_trigger_price(client: ReyaTrading
         _entry(attached_triggers=[STOP_LOSS, TAKE_PROFIT]),
         _entry(trigger_px="1990", trigger_direction=TriggerDirection.BELOW),
         _stop(qty="0.5", attached_triggers=[TAKE_PROFIT]),
+        _twap(slippage_bps=120, randomize=True, client_order_id=7),
     ],
 )
 def test_both_transports_send_every_field(
-    client: ReyaTradingClient, params: LimitOrderParameters | TriggerOrderParameters
+    client: ReyaTradingClient, params: LimitOrderParameters | TriggerOrderParameters | TwapOrderParameters
 ) -> None:
     if isinstance(params, LimitOrderParameters):
         payload, _ = client.build_create_limit_order_payload(params)
+    elif isinstance(params, TwapOrderParameters):
+        payload, _ = client.build_create_twap_order_payload(params)
     else:
         payload, _ = client.build_create_trigger_order_payload(params)
 

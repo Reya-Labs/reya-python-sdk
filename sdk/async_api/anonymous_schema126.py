@@ -1,4 +1,4 @@
 from enum import Enum
 
-class AnonymousSchema122(Enum): 
+class AnonymousSchema126(Enum): 
   MAX_QUANTITY_EXCEEDED = "MaxQuantityExceeded"

@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import Dict, Optional, Any
 from pydantic import BaseModel, Field
-from sdk.async_api.anonymous_schema171 import AnonymousSchema171
+from sdk.async_api.anonymous_schema175 import AnonymousSchema175
 class ExecutionBustReasonUnknown(BaseModel): 
-  reason_name: AnonymousSchema171 = Field(alias='''reasonName''')
+  reason_name: AnonymousSchema175 = Field(alias='''reasonName''')
   message: str = Field(description='''Support-facing fallback for undecodable or empty revert bytes.''')
