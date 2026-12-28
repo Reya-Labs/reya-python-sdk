@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `examples/strategies/chase_limit_order.py`: a post-only limit order that follows the best price on its own
+  side with `modify_order`, at most every five seconds and never past a maximum distance.
 - TWAP orders, on REST and ws-exec: `create_twap_order(TwapOrderParameters(...))`
   trades `qty` in slices, one every `interval_secs` for `duration_secs`, and never
   at a price worse than `limit_px`. It is one signed order: `openOrders` and

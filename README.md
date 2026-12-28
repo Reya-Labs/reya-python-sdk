@@ -305,6 +305,7 @@ The repository includes example scripts demonstrating how to use the SDK:
 - **Strategy Examples** (see [`examples/strategies/README.md`](examples/strategies/README.md))
     - `examples/strategies/mark_feed.py` - A reconnecting, staleness-aware mark-price feed
     - `examples/strategies/price_cross_entry.py` - Enter once when the mark crosses a level, then arm a whole-position stop-loss
+    - `examples/strategies/chase_limit_order.py` - Rest at the best price on your side and follow it until the order fills
 
 ### Running Examples
 
