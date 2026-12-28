@@ -26,14 +26,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     client signs each with a nonce of its own. If the order is accepted and the
     answer does not confirm these stops, as from a server that does not know them
     yet, the create raises `StopsUnconfirmedError`: its `response` has the ID of
-    the accepted order. Read your open orders before you send anything again.
+    the accepted order. It can have filled already, so look at your open orders,
+    positions and executions before you send anything again.
   - `LimitOrderParameters.trigger_px` and `trigger_direction` make the order wait
     until the mark price has risen (`ABOVE`) or fallen (`BELOW`) to that price.
   - `modify_order` can change the `qty` of a stop that has one, and carries
     `trigger_px` for a LIMIT that still waits.
-  - A GTC or GTT stop that fires and rests no longer cancels its pair: the other
-    one stays armed until the first has filled. Follow each `order_id` to its own
-    end. A stop whose risk checks fail is cancelled alone.
+  - A resting stop leaves its armed pair in place. Follow each `order_id` to its own
+    end: see `POST /v2/createOrder` in the API reference, Paired stops.
 - **Update before these orders are switched on.** The API then sends values that
   older versions of this SDK do not know, for every order of the wallet, also
   those placed in the app:
