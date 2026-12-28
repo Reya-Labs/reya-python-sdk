@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import asyncio
 from decimal import Decimal
 from importlib import import_module
 
@@ -128,7 +127,7 @@ class _Venue:
         self.order.limit_px, self.order.expires_after = params.limit_px, params.expires_after
 
 
-def _run(monkeypatch, venue: _Venue, steps: list) -> int:
+async def _run(monkeypatch, venue: _Venue, steps: list) -> int:
     """Runs the loop, with one step of the script at each of its waits."""
 
     async def next_step(_seconds: float) -> None:
@@ -147,7 +146,7 @@ def _run(monkeypatch, venue: _Venue, steps: list) -> int:
         expires_after=1_800_003_600,
         client_order_id=9,
     )
-    exit_code: int = asyncio.run(CHASE.chase(venue, order, "7", Decimal("101")))
+    exit_code: int = await CHASE.chase(venue, order, "7", Decimal("101"))
     return exit_code
 
 
@@ -155,7 +154,7 @@ def _wait() -> None:
     """A step in which nothing happens."""
 
 
-def test_follows_with_the_whole_order_restated_until_it_fills(monkeypatch):
+async def test_follows_with_the_whole_order_restated_until_it_fills(monkeypatch):
     venue = _Venue()
 
     def moves():
@@ -164,7 +163,7 @@ def test_follows_with_the_whole_order_restated_until_it_fills(monkeypatch):
     def fills():
         venue.order.status.value = "FILLED"
 
-    assert _run(monkeypatch, venue, [_wait, moves, _wait, _wait, fills]) == 0
+    assert await _run(monkeypatch, venue, [_wait, moves, _wait, _wait, fills]) == 0
     assert len(venue.modifies) == 1
     sent = venue.modifies[0]
     assert (sent.limit_px, sent.qty, sent.post_only, sent.order_id, sent.client_order_id) == ("100.5", "1", True, 7, 9)
@@ -172,13 +171,13 @@ def test_follows_with_the_whole_order_restated_until_it_fills(monkeypatch):
 
 
 @pytest.mark.parametrize(("field", "value"), [("limit_px", "95"), ("qty", "0.5"), ("post_only", False)])
-def test_ends_when_somebody_else_changed_the_order(monkeypatch, field: str, value: object):
+async def test_ends_when_somebody_else_changed_the_order(monkeypatch, field: str, value: object):
     venue = _Venue()
 
     def changes():
         setattr(venue.order, field, value)
 
-    assert _run(monkeypatch, venue, [_wait, changes]) == 1
+    assert await _run(monkeypatch, venue, [_wait, changes]) == 1
     assert not venue.modifies
 
 
@@ -191,7 +190,7 @@ def test_ends_when_somebody_else_changed_the_order(monkeypatch, field: str, valu
         ApiException(status=400, body='{"error": "POST_ONLY_WOULD_CROSS_ERROR"}'),
     ],
 )
-def test_a_placement_that_failed_is_not_sent_again_nor_followed(monkeypatch, failure: Exception):
+async def test_a_placement_that_failed_is_not_sent_again_nor_followed(monkeypatch, failure: Exception):
     sent = []
 
     class Client(_Venue):
@@ -224,12 +223,12 @@ def test_a_placement_that_failed_is_not_sent_again_nor_followed(monkeypatch, fai
     monkeypatch.setattr(CHASE, "ReyaTradingClient", Client)
     monkeypatch.setattr(CHASE, "chase", never)
     args = CHASE.parse_args(["--symbol", SYMBOL, "--side", "buy", "--qty", "1", "--live"])
-    assert asyncio.run(CHASE.main(args)) == 1
+    assert await CHASE.main(args) == 1
     assert len(sent) == 1
 
 
 @pytest.mark.parametrize(("code", "ends"), [("POST_ONLY_WOULD_CROSS_ERROR", False), ("ACCOUNT_SUSPENDED_ERROR", True)])
-def test_a_refusal_ends_it_only_when_it_would_come_again(monkeypatch, code: str, ends: bool):
+async def test_a_refusal_ends_it_only_when_it_would_come_again(monkeypatch, code: str, ends: bool):
     venue = _Venue()
     venue.refusal = ApiException(status=400, body=f'{{"error": "{code}"}}')
 
@@ -239,5 +238,5 @@ def test_a_refusal_ends_it_only_when_it_would_come_again(monkeypatch, code: str,
     def fills():
         venue.order.status.value = "FILLED"
 
-    assert _run(monkeypatch, venue, [moves, _wait, _wait, fills]) == (1 if ends else 0)
+    assert await _run(monkeypatch, venue, [moves, _wait, _wait, fills]) == (1 if ends else 0)
     assert len(venue.modifies) == (1 if ends else 2)
