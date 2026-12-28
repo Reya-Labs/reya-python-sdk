@@ -41,6 +41,7 @@ from decimal import Decimal
 from sdk.open_api.exceptions import ApiException
 from sdk.open_api.models.depth_snapshot import DepthSnapshot
 from sdk.open_api.models.order import Order
+from sdk.open_api.models.order_type import OrderType
 from sdk.open_api.models.time_in_force import TimeInForce
 from sdk.reya_rest_api import ReyaTradingClient
 from sdk.reya_rest_api.models.orders import LimitOrderParameters, ModifyOrderParameters
@@ -81,10 +82,17 @@ def furthest_price(start: Decimal, is_buy: bool, max_distance: Decimal, tick: De
     return round_up(start * (1 - max_distance), tick)
 
 
+def is_in_the_book(order: Order) -> bool:
+    """Not while it waits for its trigger price, and never as a TWAP. A stop that fired and rests is."""
+    if order.order_type == OrderType.TWAP:
+        return False
+    return order.trigger_px is None or bool(order.triggered)
+
+
 def others_prices(depth: DepthSnapshot, is_buy: bool, own: list[Order]) -> set[Decimal]:
     """The prices on one side of the book where somebody else rests."""
     left = {Decimal(level.px): Decimal(level.qty) for level in (depth.bids if is_buy else depth.asks)}
-    for order in own:
+    for order in filter(is_in_the_book, own):
         price = Decimal(order.limit_px)
         if order.symbol == depth.symbol and (order.side.value == "B") == is_buy and price in left:
             left[price] -= Decimal(order.qty or "0") - Decimal(order.cum_qty or "0")

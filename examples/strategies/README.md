@@ -83,7 +83,8 @@ python -m examples.strategies.chase_limit_order --symbol ETHRUSDPERP --side buy 
 A "chase" order, run by your program. The venue sees an ordinary post-only limit order that is modified
 now and then. Every five seconds it reads the book and:
 
-1. **Leaves out your own orders**, so that it follows other people's best price and not its own.
+1. **Leaves out your own orders** that are in it, so that it follows other people's best price and not its
+   own. Orders that wait for a trigger price, and TWAPs, are not in the book.
 2. **Joins that price** with `modify_order` when it moved, and never steps ahead of it. A price counts only
    if it was already there five seconds earlier: an order shown for a moment doesn't pull yours along.
 3. **Stays within `--max-distance-pct`** (default 1, at most 5) of the price it started at. There it rests,

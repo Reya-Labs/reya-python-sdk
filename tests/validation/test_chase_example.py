@@ -11,6 +11,7 @@ from importlib import import_module
 import pytest
 
 from sdk.open_api.exceptions import ApiException
+from sdk.open_api.models.order_type import OrderType
 from sdk.open_api.models.time_in_force import TimeInForce
 from sdk.reya_rest_api.models.orders import LimitOrderParameters
 
@@ -48,6 +49,39 @@ def test_the_furthest_price_is_on_the_tick_and_within_the_distance():
     assert CHASE.furthest_price(Decimal("3412.4"), False, one_percent, tick) == Decimal("3378.3")
 
 
+def _own(**changes) -> SimpleNamespace:
+    """A buy LIMIT of 1 at 100, as `openOrders` answers it."""
+    plain = {
+        "cum_qty": "0",
+        "limit_px": "100",
+        "order_type": OrderType.LIMIT,
+        "qty": "1",
+        "side": SimpleNamespace(value="B"),
+        "symbol": SYMBOL,
+        "trigger_px": None,
+        "triggered": False,
+    }
+    return SimpleNamespace(**{**plain, **changes})
+
+
+@pytest.mark.parametrize(
+    ("own", "in_the_book"),
+    [
+        (_own(), True),
+        (_own(trigger_px="101"), False),
+        (_own(trigger_px="101", triggered=None), False),
+        (_own(trigger_px="101", triggered=True), True),
+        (_own(order_type=OrderType.STOP_LOSS, trigger_px="101"), False),
+        (_own(order_type=OrderType.STOP_LOSS, trigger_px="101", triggered=True), True),
+        (_own(order_type=OrderType.TWAP), False),
+    ],
+)
+def test_leaves_out_own_orders_only_if_they_are_in_the_book(own: SimpleNamespace, in_the_book: bool):
+    bids = [SimpleNamespace(px="100", qty="1"), SimpleNamespace(px="99", qty="1")]
+    depth = SimpleNamespace(asks=[], bids=bids, symbol=SYMBOL)
+    assert CHASE.others_prices(depth, True, [own]) == (_prices("99") if in_the_book else _prices("99", "100"))
+
+
 class _Venue:
     """One order in one book: just enough of the client for the loop."""
 
@@ -59,11 +93,14 @@ class _Venue:
             expires_after=None,
             limit_px="100",
             order_id="7",
+            order_type=OrderType.LIMIT,
             post_only=True,
             qty="1",
             side=SimpleNamespace(value="B"),
             status=SimpleNamespace(value="OPEN"),
             symbol=SYMBOL,
+            trigger_px=None,
+            triggered=False,
         )
         self.modifies: list = []
         self.refusal: Exception | None = None
