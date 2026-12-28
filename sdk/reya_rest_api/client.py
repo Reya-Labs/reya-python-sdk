@@ -680,7 +680,7 @@ class ReyaTradingClient:
         """
         payload, _nonce = self.build_create_limit_order_payload(params)
         response = await self.orders.create_order(create_order_request=CreateOrderRequest(**payload))
-        return require_stops_placed(params, response)
+        return require_stops_placed(payload, response)
 
     def build_create_trigger_order_payload(self, params: TriggerOrderParameters) -> tuple[dict, int]:
         """Build the camelCase wire payload for a STOP_LOSS / TAKE_PROFIT trigger
@@ -783,7 +783,7 @@ class ReyaTradingClient:
         """
         payload, _nonce = self.build_create_trigger_order_payload(params)
         response = await self.orders.create_order(create_order_request=CreateOrderRequest(**payload))
-        return require_stops_placed(params, response)
+        return require_stops_placed(payload, response)
 
     def _check_attached_triggers(
         self, symbol: str, attached: Sequence[AttachedTriggerParameters], deadline: int, now_s: int

@@ -14,9 +14,9 @@ class AttachedTriggerParameters:
 
     On a LIMIT it closes what that order fills: it waits until the order has
     filled something, and is cancelled if it never does. On a STOP_LOSS /
-    TAKE_PROFIT it is the other half of a pair. A stop that fires and rests does
-    not cancel its pair, so follow each order ID to its own end: see POST
-    /v2/createOrder in the API reference, Paired stops. Its `qty`, market and
+    TAKE_PROFIT it is the other half of a pair. A resting stop leaves its armed
+    pair in place. Follow each order ID to its own end: see POST /v2/createOrder
+    in the API reference, Paired stops. Its `qty`, market and
     `deadline` are those of the order it comes with, and its side follows from that
     order: the opposite one on a LIMIT, the same one in a pair. It has a nonce and a
     signature of its own.

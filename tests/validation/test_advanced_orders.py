@@ -12,8 +12,9 @@ from typing import Any
 
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
+from dataclasses import replace
 from decimal import Decimal
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 from eth_account import Account
@@ -349,21 +350,29 @@ def test_a_bad_request_uses_no_nonce(
 
 # A server from before attached stops ignores them.
 
-Place = Callable[[LimitOrderParameters | TriggerOrderParameters, dict[str, Any]], Awaitable[Any]]
+Place = Callable[..., Awaitable[Any]]
 
 
 @pytest.fixture(params=["rest", "ws"])
 def place(request: pytest.FixtureRequest, client: ReyaTradingClient) -> Place:
-    """Places an order on one of the transports, answered with the given body."""
+    """Places an order on one of the transports, answered with the given body.
+
+    `meanwhile` runs between the request and its answer.
+    """
     ws = ReyaWsExecClient(rest_client=client, ws_url="ws://localhost")
 
-    async def run(params: LimitOrderParameters | TriggerOrderParameters, answer: dict[str, Any]) -> Any:
+    async def run(
+        params: LimitOrderParameters | TriggerOrderParameters,
+        answer: dict[str, Any],
+        meanwhile: Callable[[], Any] = lambda: None,
+    ) -> Any:
+        async def answered(*_args: Any, **_kwargs: Any) -> Any:
+            meanwhile()
+            return CreateOrderResponse.from_dict(answer) if request.param == "rest" else dict(answer)
+
         sender = client if request.param == "rest" else ws
         create = sender.create_limit_order if isinstance(params, LimitOrderParameters) else sender.create_trigger_order
-        with (
-            patch.object(ws, "_send_and_await", AsyncMock(return_value=dict(answer))),
-            patch.object(client.orders, "create_order", AsyncMock(return_value=CreateOrderResponse.from_dict(answer))),
-        ):
+        with patch.object(ws, "_send_and_await", answered), patch.object(client.orders, "create_order", answered):
             return await create(params)  # type: ignore[arg-type]
 
     return run
@@ -382,8 +391,10 @@ def _answer(*stops: tuple[OrderType, str]) -> dict[str, Any]:
         _answer((OrderType.STOP_LOSS, "2")),
         _answer((OrderType.STOP_LOSS, "2"), (OrderType.STOP_LOSS, "3")),
         _answer((OrderType.STOP_LOSS, "2"), (OrderType.TAKE_PROFIT, "")),
+        _answer((OrderType.STOP_LOSS, "2"), (OrderType.TAKE_PROFIT, "2")),
+        _answer((OrderType.STOP_LOSS, "1"), (OrderType.TAKE_PROFIT, "2")),
     ],
-    ids=["old server", "none", "one missing", "wrong type", "no id"],
+    ids=["old server", "none", "one missing", "wrong type", "no id", "one id twice", "the entry's id"],
 )
 async def test_an_entry_whose_stops_are_not_confirmed_raises_with_the_answer(
     place: Place, answer: dict[str, Any]
@@ -393,6 +404,19 @@ async def test_an_entry_whose_stops_are_not_confirmed_raises_with_the_answer(
 
     assert str(raised.value) == "Entry accepted, stops unconfirmed. Reconcile before retrying."
     assert raised.value.response.order_id == "1"
+
+
+async def test_the_answer_is_judged_by_the_stops_that_were_sent(place: Place) -> None:
+    stops = [STOP_LOSS, TAKE_PROFIT]
+
+    with pytest.raises(StopsUnconfirmedError):
+        await place(_entry(attached_triggers=stops), _answer((OrderType.STOP_LOSS, "2")), stops.pop)
+
+
+async def test_a_type_given_as_a_string_is_confirmed_like_any_other(place: Place) -> None:
+    stop = replace(STOP_LOSS, trigger_type="STOP_LOSS")  # type: ignore[arg-type]
+
+    assert (await place(_entry(attached_triggers=[stop]), _answer((OrderType.STOP_LOSS, "2")))).order_id == "1"
 
 
 async def test_a_stop_whose_pair_is_not_confirmed_raises_with_the_answer(place: Place) -> None:

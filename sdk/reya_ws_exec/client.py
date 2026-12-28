@@ -356,14 +356,14 @@ class ReyaWsExecClient:
         payload, _nonce = self._rest.build_create_limit_order_payload(params)
         req = WsCreateOrderRequest(**payload)
         envelope = await self._send_and_await("createOrder", req)
-        return require_stops_placed(params, WsCreateOrderResponse.model_validate(envelope))
+        return require_stops_placed(payload, WsCreateOrderResponse.model_validate(envelope))
 
     async def create_trigger_order(self, params: TriggerOrderParameters) -> WsCreateOrderResponse:
         """Send a createOrder (TP/SL) request and await the response."""
         payload, _nonce = self._rest.build_create_trigger_order_payload(params)
         req = WsCreateOrderRequest(**payload)
         envelope = await self._send_and_await("createOrder", req)
-        return require_stops_placed(params, WsCreateOrderResponse.model_validate(envelope))
+        return require_stops_placed(payload, WsCreateOrderResponse.model_validate(envelope))
 
     async def cancel_order(
         self,
