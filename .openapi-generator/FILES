@@ -17,6 +17,7 @@ sdk/open_api/models/account_summary.py
 sdk/open_api/models/account_type.py
 sdk/open_api/models/asset_definition.py
 sdk/open_api/models/asset_oracle_price.py
+sdk/open_api/models/attached_trigger.py
 sdk/open_api/models/cancel_all_after_request.py
 sdk/open_api/models/cancel_all_after_response.py
 sdk/open_api/models/cancel_order_request.py
@@ -26,7 +27,9 @@ sdk/open_api/models/candle_history_data.py
 sdk/open_api/models/create_order_request.py
 sdk/open_api/models/create_order_request1.py
 sdk/open_api/models/create_order_request1_any_of.py
-sdk/open_api/models/create_order_request1_any_of1_not.py
+sdk/open_api/models/create_order_request1_any_of1.py
+sdk/open_api/models/create_order_request1_any_of2.py
+sdk/open_api/models/create_order_request1_any_of3_not.py
 sdk/open_api/models/create_order_response.py
 sdk/open_api/models/cursor_pagination_meta.py
 sdk/open_api/models/depth.py
@@ -100,6 +103,7 @@ sdk/open_api/models/order_type.py
 sdk/open_api/models/pagination_meta.py
 sdk/open_api/models/perp_execution.py
 sdk/open_api/models/perp_execution_list.py
+sdk/open_api/models/placed_trigger.py
 sdk/open_api/models/position.py
 sdk/open_api/models/position_risk.py
 sdk/open_api/models/post_only_mode.py
@@ -117,6 +121,7 @@ sdk/open_api/models/time_in_force.py
 sdk/open_api/models/transfer.py
 sdk/open_api/models/transfer_list.py
 sdk/open_api/models/transfer_type.py
+sdk/open_api/models/trigger_direction.py
 sdk/open_api/models/trigger_modify_order_request.py
 sdk/open_api/models/trigger_order_type.py
 sdk/open_api/models/update_leverage_request.py
