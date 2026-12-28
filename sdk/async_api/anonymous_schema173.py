@@ -1,4 +1,4 @@
 from enum import Enum
 
-class AnonymousSchema169(Enum): 
+class AnonymousSchema173(Enum): 
   DECODED_REASON = "DecodedReason"

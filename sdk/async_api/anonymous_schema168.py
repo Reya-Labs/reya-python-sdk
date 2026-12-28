@@ -1,4 +1,4 @@
 from enum import Enum
 
-class AnonymousSchema164(Enum): 
+class AnonymousSchema168(Enum): 
   ACCOUNT_INSOLVENT = "AccountInsolvent"

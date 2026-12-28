@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - `examples/strategies/chase_limit_order.py`: a post-only limit order that follows the best price on its own
   side with `modify_order`, at most every five seconds and never past a maximum distance.
+- TWAP orders, on REST and ws-exec: `create_twap_order(TwapOrderParameters(...))`
+  trades `qty` in slices, one every `interval_secs` for `duration_secs`, and never
+  at a price worse than `limit_px`. It is one signed order: `openOrders` and
+  `orderChanges` show its `twap` schedule and how much it has traded, and it ends
+  `FILLED` or `CANCELLED`, with the new reason `TWAP_SHORTFALL` if something is
+  left after its last slice. The API answers `SERVICE_DISABLED_ERROR` until it is
+  switched on. Example: `examples/rest_api/perps/twap.py`.
 - Stops with a size, stops placed together with an order, and orders that wait
   for a price, on REST and ws-exec (Reya-Labs/reya-api-specs#148). The API
   answers `SERVICE_DISABLED_ERROR` until they are switched on.
@@ -16,11 +23,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `LimitOrderParameters.attached_triggers` takes a stop-loss and / or a
     take-profit (`AttachedTriggerParameters`) for what the order fills, and
     `TriggerOrderParameters.attached_triggers` the other half of a pair. The
-    client signs each with a nonce of its own.
+    client signs each with a nonce of its own. If the order is accepted and the
+    answer does not confirm these stops, as from a server that does not know them
+    yet, the create raises `StopsUnconfirmedError`: its `response` has the ID of
+    the accepted order. Read your open orders before you send anything again.
   - `LimitOrderParameters.trigger_px` and `trigger_direction` make the order wait
     until the mark price has risen (`ABOVE`) or fallen (`BELOW`) to that price.
   - `modify_order` can change the `qty` of a stop that has one, and carries
     `trigger_px` for a LIMIT that still waits.
+  - A GTC or GTT stop that fires and rests no longer cancels its pair: the other
+    one stays armed until the first has filled. Follow each `order_id` to its own
+    end. A stop whose risk checks fail is cancelled alone.
+- **Update before these orders are switched on.** The API then sends values that
+  older versions of this SDK do not know, for every order of the wallet, also
+  those placed in the app:
+  - **`orderType: TWAP` breaks every version from 3.6.1.0 to 3.7.21.2.** One TWAP
+    makes the whole answer unreadable, with all the other orders in it: a WebSocket
+    `orderChanges` batch raises `WebSocketDataError` and your callback does not run,
+    and a REST page of open orders or order history fails to parse. After you have
+    updated, read your open orders and your executions to recover what such a batch
+    held.
+  - `cancelReason`: `ENTRY_NOT_FILLED`, `ATTACHED_STOP_FIRED` and `TWAP_SHORTFALL`.
+    Versions 3.6.1.0 to 3.7.21.2 read them as `UNKNOWN`.
+  - Request errors: `TRIGGER_ALREADY_CROSSED_ERROR` and
+    `TRIGGER_COUNT_EXCEEDED_ERROR`. The same versions read them as `UNKNOWN` over
+    REST; order entry over WebSocket keeps the text in `WsExecOperationError.code`.
+  - `triggerDirection` (`ABOVE`, `BELOW`), `pairId`, `activeQty`,
+    `attachedTriggers` and `twap` are new fields. The same versions read the order and leave
+    them in `additional_properties`.
 - Custom leverage (RET-299), regenerated from the specs `3.7.21`
   (Reya-Labs/reya-api-specs#135, with #144's leverage of up to two decimal
   places), which include the releases `3.7.17` to `3.7.20`.

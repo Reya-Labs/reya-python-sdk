@@ -3,7 +3,7 @@ from typing import Any, Dict, Optional
 from pydantic import model_serializer, model_validator, BaseModel, Field
 from sdk.async_exec_api.order_status import OrderStatus
 class CancelOrderResponse(BaseModel): 
-  status: OrderStatus = Field(description='''OPEN includes partially filled resting orders, armed protective stops and their resting children, and trigger orders that still wait. FILLED and CANCELLED are terminal states. Use Order.triggered to tell an order that waits for its trigger from one that is in the book. Requests rejected before order creation return errors, not order-status rows.''')
+  status: OrderStatus = Field(description='''OPEN includes partially filled resting orders, armed protective stops and their resting children, trigger orders that still wait, and TWAPs that still run. FILLED and CANCELLED are terminal states. Use Order.triggered to tell an order that waits for its trigger from one that is in the book. Requests rejected before order creation return errors, not order-status rows.''')
   order_id: str = Field(description='''Cancelled order ID''', alias='''orderId''')
   client_order_id: Optional[str] = Field(description='''Client-provided order ID echoed back from the request, as a decimal string (`uint64`).''', default=None, alias='''clientOrderId''')
   additional_properties: Optional[dict[str, Any]] = Field(default=None, exclude=True)

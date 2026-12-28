@@ -24,6 +24,7 @@ class OrderTypeInt(IntEnum):
     LIMIT = 0
     STOP_LOSS = 1
     TAKE_PROFIT = 2
+    TWAP = 3
 
 
 # Full-position stop sentinel — type(int256).max (2^255 - 1), mirroring

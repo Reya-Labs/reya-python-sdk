@@ -48,6 +48,7 @@ from sdk.open_api.models.transfer_list import TransferList
 from sdk.open_api.models.transfer_type import TransferType
 from sdk.open_api.models.trigger_direction import TriggerDirection
 from sdk.open_api.models.trigger_modify_order_request import TriggerModifyOrderRequest
+from sdk.open_api.models.twap_schedule import TwapSchedule
 from sdk.open_api.models.update_leverage_request import UpdateLeverageRequest
 from sdk.open_api.models.update_leverage_response import UpdateLeverageResponse
 from sdk.open_api.models.wallet_configuration import WalletConfiguration
@@ -61,11 +62,13 @@ from sdk.reya_rest_api.auth.custom_leverage import (
 from sdk.reya_rest_api.auth.signatures import OrderTypeInt, SignatureGenerator, TimeInForceInt
 from sdk.reya_rest_api.config import TradingConfig, get_config
 
+from .attached_stops import require_stops_placed
 from .models.orders import (
     AttachedTriggerParameters,
     LimitOrderParameters,
     ModifyOrderParameters,
     TriggerOrderParameters,
+    TwapOrderParameters,
 )
 
 # Two INDEPENDENT signed time fields:
@@ -83,6 +86,10 @@ from .models.orders import (
 # window).
 DEFAULT_DEADLINE_S = 60  # signature-validity window (entry only), all order types.
 PERPETUAL_LIFETIME = 0  # signed no-expiry encoding (GTC rests; IOC moot).
+
+# A TWAP's default `expiresAfter` outlasts the run and the settlement headroom by
+# this much, for the time until the engine receives it.
+TWAP_EXPIRY_SLACK_S = 300
 
 # The ME's price domain in E9 fixed point: MIN_PRICE is 1 (1e-9) and MAX_PRICE
 # is 2^49 (≈ 562,949.95). Below MIN_PRICE the E18 scaling in `sign_order`
@@ -286,6 +293,7 @@ _ORDER_TYPE_TO_INT: dict[OrderType, OrderTypeInt] = {
     OrderType.LIMIT: OrderTypeInt.LIMIT,
     OrderType.STOP_LOSS: OrderTypeInt.STOP_LOSS,
     OrderType.TAKE_PROFIT: OrderTypeInt.TAKE_PROFIT,
+    OrderType.TWAP: OrderTypeInt.TWAP,
 }
 
 # Maps the public OpenAPI `TimeInForce` to the signed uint8 (0=GTC, 1=IOC, 2=GTT).
@@ -336,6 +344,20 @@ def _stop_qty(qty: Optional[str]) -> Decimal:
     if size <= 0:
         raise ValueError(f"qty must be positive (got {qty}); omit it to protect the whole position")
     return size
+
+
+def _twap_schedule(params: TwapOrderParameters) -> TwapSchedule:
+    """The schedule of a TWAP; its bounds are those of the API's schema."""
+    fields = {
+        "durationSecs": params.duration_secs,
+        "intervalSecs": params.interval_secs,
+        "slippageBps": params.slippage_bps,
+        "randomize": params.randomize,
+    }
+    schedule = TwapSchedule.model_validate({name: value for name, value in fields.items() if value is not None})
+    if params.duration_secs % params.interval_secs != 0 or params.duration_secs < 2 * params.interval_secs:
+        raise ValueError("duration_secs must be a whole multiple of interval_secs, for at least 2 slices")
+    return schedule
 
 
 class _AttachedTrigger(NamedTuple):
@@ -673,9 +695,13 @@ class ReyaTradingClient:
         `reduce_only=False`, which is admitted throughout. Do NOT blind-retry:
         the refusal is a correct verdict about a real state, not a transient
         error, and it clears when the position settles, not when you retry.
+
+        Raises :class:`StopsUnconfirmedError` when the order was accepted and the
+        answer does not confirm its `attached_triggers`.
         """
         payload, _nonce = self.build_create_limit_order_payload(params)
-        return await self.orders.create_order(create_order_request=CreateOrderRequest(**payload))
+        response = await self.orders.create_order(create_order_request=CreateOrderRequest(**payload))
+        return require_stops_placed(params, response)
 
     def build_create_trigger_order_payload(self, params: TriggerOrderParameters) -> tuple[dict, int]:
         """Build the camelCase wire payload for a STOP_LOSS / TAKE_PROFIT trigger
@@ -772,8 +798,102 @@ class ReyaTradingClient:
         rests, IOC takes or cancels. It closes `qty`, or the account's full live
         position if that is smaller or `qty` is omitted. Spot triggers are not
         supported by the API.
+
+        Raises :class:`StopsUnconfirmedError` when the stop was accepted and the
+        answer does not confirm the one it is paired with.
         """
         payload, _nonce = self.build_create_trigger_order_payload(params)
+        response = await self.orders.create_order(create_order_request=CreateOrderRequest(**payload))
+        return require_stops_placed(params, response)
+
+    def build_create_twap_order_payload(self, params: TwapOrderParameters) -> tuple[dict, int]:
+        """Build the camelCase wire payload for a TWAP and return ``(payload, nonce)``.
+
+        Pure (no I/O). Shared by the REST sender below and the ws-exec transport.
+        """
+        if self.config.account_id is None:
+            raise ValueError("Account ID is required for order signing")
+        if self._signature_generator is None:
+            raise ValueError("Signature generator is required for order signing")
+        market_id = self.get_market_id_from_symbol(params.symbol)
+        if market_id >= _SPOT_MARKET_ID_OFFSET:
+            raise ValueError(f"TWAP orders are perp-only; '{params.symbol}' is a spot market.")
+        _require_strict_bool("is_buy", params.is_buy)
+        _require_strict_bool("reduce_only", params.reduce_only)
+        _reject_zero_client_order_id(params.client_order_id)
+        qty = Decimal(params.qty)
+        if qty <= 0:
+            raise ValueError(f"qty must be positive (got {params.qty})")
+        limit_price = _require_price(params.limit_px, "limit_px")
+        _require_price_in_engine_domain("limit_px", limit_price)
+        schedule = _twap_schedule(params)
+
+        now_s = int(time.time())
+        earliest_expiry = now_s + params.duration_secs + self._config.settlement_headroom_s
+        expires_after = params.expires_after
+        if expires_after is None:
+            expires_after = earliest_expiry + TWAP_EXPIRY_SLACK_S
+        elif expires_after < earliest_expiry:
+            raise ValueError(
+                f"expires_after={expires_after} does not cover the whole TWAP and the settlement of its last "
+                f"slice (needs >= {earliest_expiry})"
+            )
+        deadline = params.deadline if params.deadline is not None else _default_deadline(now_s, expires_after)
+        _reject_zero_deadline(deadline)
+        _require_limit_expiry_coupling(TimeInForce.GTT, expires_after, deadline)
+
+        # Every rejection above is unconditional, so the nonce is claimed only
+        # once the request is known to be admissible.
+        nonce = self._get_next_nonce()
+
+        signature = self._signature_generator.sign_order(
+            account_id=self.config.account_id,
+            market_id=market_id,
+            exchange_id=self.config.dex_id,
+            order_type=int(OrderTypeInt.TWAP),
+            is_buy=params.is_buy,
+            qty=qty,
+            limit_price=limit_price,
+            trigger_price=Decimal(0),
+            time_in_force=int(TimeInForceInt.GTT),
+            client_order_id=params.client_order_id or 0,
+            reduce_only=params.reduce_only,
+            expires_after=expires_after,
+            nonce=nonce,
+            deadline=deadline,
+        )
+
+        payload = {
+            "accountId": self.config.account_id,
+            "symbol": params.symbol,
+            "exchangeId": self.config.dex_id,
+            "isBuy": params.is_buy,
+            "limitPx": _wire_price(limit_price),
+            "qty": params.qty,
+            "orderType": OrderType.TWAP.value,
+            "timeInForce": TimeInForce.GTT.value,
+            "twap": schedule.to_dict(),
+            "reduceOnly": params.reduce_only,
+            "expiresAfter": expires_after,
+            "clientOrderId": (str(params.client_order_id) if params.client_order_id is not None else None),
+            "signature": signature,
+            "nonce": str(nonce),
+            "signerWallet": self.signer_wallet_address,
+            "deadline": deadline,
+        }
+        return _strip_absent_json_fields(payload), nonce
+
+    async def create_twap_order(self, params: TwapOrderParameters) -> CreateOrderResponse:
+        """
+        Create a TWAP on a perp market: one order that trades `qty` in slices.
+
+        The response has its `order_id` and status OPEN. Follow it in
+        `get_open_orders` or on the `orderChanges` stream, which sends it again
+        with a higher `cum_qty` after every slice that traded. It ends FILLED, or
+        CANCELLED with a `cancel_reason`: TWAP_SHORTFALL if the last slice is done
+        and something is left. Stop it with `cancel_order`. It cannot be modified.
+        """
+        payload, _nonce = self.build_create_twap_order_payload(params)
         return await self.orders.create_order(create_order_request=CreateOrderRequest(**payload))
 
     def _check_attached_triggers(
@@ -1097,6 +1217,8 @@ class ReyaTradingClient:
 
         market_id = self.get_market_id_from_symbol(params.symbol)
         order_type, order_type_int = _resolve_order_type(params.order_type)
+        if order_type == OrderType.TWAP:
+            raise ValueError("a TWAP cannot be modified: cancel it and place a new one")
         time_in_force, time_in_force_int = _resolve_time_in_force(params.time_in_force)
         is_trigger = order_type in (OrderType.STOP_LOSS, OrderType.TAKE_PROFIT)
         limit_price = _require_price(params.limit_px, "limit_px")

@@ -1,4 +1,4 @@
 from enum import Enum
 
-class AnonymousSchema125(Enum): 
+class AnonymousSchema129(Enum): 
   MARKET_TYPE_MISMATCH = "MarketTypeMismatch"

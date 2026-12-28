@@ -288,6 +288,7 @@ The repository includes example scripts demonstrating how to use the SDK:
     - `examples/rest_api/assets_example.py` - Retrieving assets information
     - `examples/rest_api/prices_example.py` - Getting price information
     - `examples/rest_api/order_entry.py` - Creating various order types
+    - `examples/rest_api/perps/twap.py` - Trading a size in slices over time, and following it to its end
     - `examples/rest_api/account_info.py` - Getting open orders for a wallet
 
 - **WebSocket Data Feed Examples**

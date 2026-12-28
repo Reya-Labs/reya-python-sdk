@@ -14,10 +14,12 @@ class AttachedTriggerParameters:
 
     On a LIMIT it closes what that order fills: it waits until the order has
     filled something, and is cancelled if it never does. On a STOP_LOSS /
-    TAKE_PROFIT it is the other half of a pair: when one of the two fires, the
-    other is cancelled. Its `qty`, market and `deadline` are those of the order it
-    comes with, and its side follows from that order: the opposite one on a LIMIT,
-    the same one in a pair. It has a nonce and a signature of its own.
+    TAKE_PROFIT it is the other half of a pair. A stop that fires and rests does
+    not cancel its pair, so follow each order ID to its own end: see POST
+    /v2/createOrder in the API reference, Paired stops. Its `qty`, market and
+    `deadline` are those of the order it comes with, and its side follows from that
+    order: the opposite one on a LIMIT, the same one in a pair. It has a nonce and a
+    signature of its own.
 
     The fields mean what they mean on :class:`TriggerOrderParameters`.
     """
@@ -157,3 +159,39 @@ class TriggerOrderParameters:
     client_order_id: Optional[int] = None
     deadline: Optional[int] = None
     attached_triggers: Sequence[AttachedTriggerParameters] = ()
+
+
+@dataclass(frozen=True)
+class TwapOrderParameters:
+    """Parameters for a TWAP on a perp market: `qty` in slices over time.
+
+    `duration_secs / interval_secs` slices (at least 2, a whole number), the first
+    at once. Each takes what the book offers within `slippage_bps` of the mark
+    price of that moment, and never at a price worse than `limit_px`. What a slice
+    does not fill is spread over the ones after it, up to 3 times their normal
+    size, so a TWAP can end short of `qty`.
+
+    It is one order with one signature: `qty` is the signed total and `limit_px`
+    the worst price of the whole run. The schedule is not signed. `expires_after`
+    must cover the run and the settlement of its last slice; without one the client
+    signs an expiry with a few minutes to spare.
+
+    `reduce_only` has no default: say whether it may open a position. If it may
+    not, the TWAP ends when the position is closed or reversed.
+
+    `slippage_bps` (1 to 300) and `randomize` (each slice but the last up to 20%
+    smaller or larger) are left to the API when they are omitted: 50 and False.
+    """
+
+    symbol: str
+    is_buy: bool
+    qty: str
+    limit_px: str
+    duration_secs: int
+    interval_secs: int
+    reduce_only: bool
+    slippage_bps: Optional[int] = None
+    randomize: Optional[bool] = None
+    expires_after: Optional[int] = None
+    client_order_id: Optional[int] = None
+    deadline: Optional[int] = None

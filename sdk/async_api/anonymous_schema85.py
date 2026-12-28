@@ -1,6 +1,6 @@
 from enum import Enum
 
-class AnonymousSchema81(Enum): 
+class AnonymousSchema85(Enum): 
   INVALID_SIGNATURE = "InvalidSignature"
   SIGNATURE_INVALID = "SignatureInvalid"
   SIGNATURE_EXPIRED = "SignatureExpired"
