@@ -10,8 +10,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from decimal import Decimal
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from eth_account import Account
@@ -19,13 +21,14 @@ from eth_account.messages import encode_typed_data
 
 from sdk.async_exec_api.create_order_request import CreateOrderRequest as WsExecCreateOrderRequest
 from sdk.open_api.models.create_order_request import CreateOrderRequest
+from sdk.open_api.models.create_order_response import CreateOrderResponse
 from sdk.open_api.models.limit_modify_order_request import LimitModifyOrderRequest
 from sdk.open_api.models.order import Order
 from sdk.open_api.models.order_type import OrderType
 from sdk.open_api.models.time_in_force import TimeInForce
 from sdk.open_api.models.trigger_direction import TriggerDirection
 from sdk.open_api.models.trigger_modify_order_request import TriggerModifyOrderRequest
-from sdk.reya_rest_api import ReyaTradingClient
+from sdk.reya_rest_api import ReyaTradingClient, StopsUnconfirmedError
 from sdk.reya_rest_api.auth.signatures import _ORDER_DETAILS_TYPE, FULL_POSITION_STOP_SENTINEL
 from sdk.reya_rest_api.config import TradingConfig
 from sdk.reya_rest_api.models import (
@@ -35,6 +38,7 @@ from sdk.reya_rest_api.models import (
     TriggerOrderParameters,
     TwapOrderParameters,
 )
+from sdk.reya_ws_exec import ReyaWsExecClient
 from tests.offline_clock import OFFLINE_CLOCK_S
 
 pytestmark = pytest.mark.offline
@@ -469,3 +473,79 @@ def test_a_bad_request_uses_no_nonce(
 
     with pytest.raises(ValueError, match=message):
         client.build_create_limit_order_payload(params)
+
+
+# ── An accepted order whose answer does not name its stops ────────────────────
+
+# A server from before attached stops ignores them.
+
+Place = Callable[[LimitOrderParameters | TriggerOrderParameters, dict[str, Any]], Awaitable[Any]]
+
+
+@pytest.fixture(params=["rest", "ws"])
+def place(request: pytest.FixtureRequest, client: ReyaTradingClient) -> Place:
+    """Places an order on one of the transports, answered with the given body."""
+    ws = ReyaWsExecClient(rest_client=client, ws_url="ws://localhost")
+
+    async def run(params: LimitOrderParameters | TriggerOrderParameters, answer: dict[str, Any]) -> Any:
+        sender = client if request.param == "rest" else ws
+        create = sender.create_limit_order if isinstance(params, LimitOrderParameters) else sender.create_trigger_order
+        with (
+            patch.object(ws, "_send_and_await", AsyncMock(return_value=dict(answer))),
+            patch.object(client.orders, "create_order", AsyncMock(return_value=CreateOrderResponse.from_dict(answer))),
+        ):
+            return await create(params)  # type: ignore[arg-type]
+
+    return run
+
+
+def _answer(*stops: tuple[OrderType, str]) -> dict[str, Any]:
+    placed = [{"orderType": kind.value, "orderId": order_id, "status": "OPEN"} for kind, order_id in stops]
+    return {"status": "OPEN", "orderId": "1", "limitPx": "2000", "attachedTriggers": placed}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"status": "OPEN", "orderId": "1", "limitPx": "2000"},
+        _answer(),
+        _answer((OrderType.STOP_LOSS, "2")),
+        _answer((OrderType.STOP_LOSS, "2"), (OrderType.STOP_LOSS, "3")),
+        _answer((OrderType.STOP_LOSS, "2"), (OrderType.TAKE_PROFIT, "")),
+    ],
+    ids=["old server", "none", "one missing", "wrong type", "no id"],
+)
+async def test_an_entry_whose_stops_are_not_confirmed_raises_with_the_answer(
+    place: Place, answer: dict[str, Any]
+) -> None:
+    with pytest.raises(StopsUnconfirmedError) as raised:
+        await place(_entry(attached_triggers=[STOP_LOSS, TAKE_PROFIT]), answer)
+
+    assert str(raised.value) == "Entry accepted, stops unconfirmed. Reconcile before retrying."
+    assert raised.value.response.order_id == "1"
+
+
+async def test_a_stop_whose_pair_is_not_confirmed_raises_with_the_answer(place: Place) -> None:
+    with pytest.raises(StopsUnconfirmedError, match="Stop accepted, its pair unconfirmed") as raised:
+        await place(_stop(attached_triggers=[TAKE_PROFIT]), {"status": "OPEN", "orderId": "1", "limitPx": "1850"})
+
+    assert raised.value.response.order_id == "1"
+
+
+@pytest.mark.parametrize(
+    ("params", "answer"),
+    [
+        (
+            _entry(attached_triggers=[STOP_LOSS, TAKE_PROFIT]),
+            _answer((OrderType.TAKE_PROFIT, "3"), (OrderType.STOP_LOSS, "2")),
+        ),
+        (_stop(attached_triggers=[TAKE_PROFIT]), _answer((OrderType.TAKE_PROFIT, "2"))),
+        (_entry(), {"status": "OPEN", "orderId": "1", "limitPx": "2000"}),
+        (_stop(), {"status": "OPEN", "orderId": "1", "limitPx": "1850"}),
+    ],
+    ids=["entry with stops", "pair", "plain order", "plain stop"],
+)
+async def test_a_confirmed_or_plain_order_returns_its_answer(
+    place: Place, params: LimitOrderParameters | TriggerOrderParameters, answer: dict[str, Any]
+) -> None:
+    assert (await place(params, answer)).order_id == "1"

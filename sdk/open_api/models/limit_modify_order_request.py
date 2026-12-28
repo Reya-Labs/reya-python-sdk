@@ -50,7 +50,9 @@ class LimitModifyOrderRequest(BaseModel):
     post_only: StrictBool = Field(description="Post-modify maker-only flag, required for LIMIT. Omit for STOP_LOSS/TAKE_PROFIT, including false: the SDK and server reconstruct the fixed signed value false. A post-only LIMIT modification that would cross is rejected with POST_ONLY_WOULD_CROSS_ERROR and leaves the order unchanged unless `postOnlyMode` is `SLIDE`.", alias="postOnly")
     twap: Optional[Any] = Field(default=None, description="A TWAP cannot be modified. Cancel it and place a new one.")
     post_only_mode: Optional[PostOnlyMode] = Field(default=None, alias="postOnlyMode")
-    __properties: ClassVar[List[str]] = ["orderId", "clientOrderId", "symbol", "accountId", "exchangeId", "isBuy", "timeInForce", "triggerPx", "limitPx", "qty", "expiresAfter", "signature", "nonce", "signerWallet", "deadline", "orderType", "reduceOnly", "postOnly", "twap", "postOnlyMode"]
+    trigger_direction: Optional[Any] = Field(default=None, description="Must be omitted: set only when the order is created.", alias="triggerDirection")
+    attached_triggers: Optional[Any] = Field(default=None, description="Must be omitted: stops are attached only when an order is created.", alias="attachedTriggers")
+    __properties: ClassVar[List[str]] = ["orderId", "clientOrderId", "symbol", "accountId", "exchangeId", "isBuy", "timeInForce", "triggerPx", "limitPx", "qty", "expiresAfter", "signature", "nonce", "signerWallet", "deadline", "orderType", "reduceOnly", "postOnly", "twap", "postOnlyMode", "triggerDirection", "attachedTriggers"]
 
     @field_validator('symbol')
     def symbol_validate_regular_expression(cls, value):
@@ -137,6 +139,16 @@ class LimitModifyOrderRequest(BaseModel):
         if self.twap is None and "twap" in self.model_fields_set:
             _dict['twap'] = None
 
+        # set to None if trigger_direction (nullable) is None
+        # and model_fields_set contains the field
+        if self.trigger_direction is None and "trigger_direction" in self.model_fields_set:
+            _dict['triggerDirection'] = None
+
+        # set to None if attached_triggers (nullable) is None
+        # and model_fields_set contains the field
+        if self.attached_triggers is None and "attached_triggers" in self.model_fields_set:
+            _dict['attachedTriggers'] = None
+
         return _dict
 
     @classmethod
@@ -168,13 +180,15 @@ class LimitModifyOrderRequest(BaseModel):
             "reduceOnly": obj.get("reduceOnly"),
             "postOnly": obj.get("postOnly"),
             **({"twap": obj["twap"]} if "twap" in obj else {}),
-            "postOnlyMode": obj.get("postOnlyMode")
+            "postOnlyMode": obj.get("postOnlyMode"),
+            **({"triggerDirection": obj["triggerDirection"]} if "triggerDirection" in obj else {}),
+            **({"attachedTriggers": obj["attachedTriggers"]} if "attachedTriggers" in obj else {})
         })
         return _obj
 
 
 
-    @field_validator('twap', mode='before')
+    @field_validator('twap', 'trigger_direction', 'attached_triggers', mode='before')
     @classmethod
     def reject_forbidden_fields(cls, value):
-        raise ValueError('These fields must be omitted: twap')
+        raise ValueError('These fields must be omitted: twap, triggerDirection, attachedTriggers')
