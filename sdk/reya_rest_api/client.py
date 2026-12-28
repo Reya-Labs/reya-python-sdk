@@ -61,6 +61,7 @@ from sdk.reya_rest_api.auth.custom_leverage import (
 from sdk.reya_rest_api.auth.signatures import OrderTypeInt, SignatureGenerator, TimeInForceInt
 from sdk.reya_rest_api.config import TradingConfig, get_config
 
+from .attached_stops import require_stops_placed
 from .models.orders import (
     AttachedTriggerParameters,
     LimitOrderParameters,
@@ -673,9 +674,13 @@ class ReyaTradingClient:
         `reduce_only=False`, which is admitted throughout. Do NOT blind-retry:
         the refusal is a correct verdict about a real state, not a transient
         error, and it clears when the position settles, not when you retry.
+
+        Raises :class:`StopsUnconfirmedError` when the order was accepted and the
+        answer does not confirm its `attached_triggers`.
         """
         payload, _nonce = self.build_create_limit_order_payload(params)
-        return await self.orders.create_order(create_order_request=CreateOrderRequest(**payload))
+        response = await self.orders.create_order(create_order_request=CreateOrderRequest(**payload))
+        return require_stops_placed(params, response)
 
     def build_create_trigger_order_payload(self, params: TriggerOrderParameters) -> tuple[dict, int]:
         """Build the camelCase wire payload for a STOP_LOSS / TAKE_PROFIT trigger
@@ -772,9 +777,13 @@ class ReyaTradingClient:
         rests, IOC takes or cancels. It closes `qty`, or the account's full live
         position if that is smaller or `qty` is omitted. Spot triggers are not
         supported by the API.
+
+        Raises :class:`StopsUnconfirmedError` when the stop was accepted and the
+        answer does not confirm the one it is paired with.
         """
         payload, _nonce = self.build_create_trigger_order_payload(params)
-        return await self.orders.create_order(create_order_request=CreateOrderRequest(**payload))
+        response = await self.orders.create_order(create_order_request=CreateOrderRequest(**payload))
+        return require_stops_placed(params, response)
 
     def _check_attached_triggers(
         self, symbol: str, attached: Sequence[AttachedTriggerParameters], deadline: int, now_s: int

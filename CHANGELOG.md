@@ -14,11 +14,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `LimitOrderParameters.attached_triggers` takes a stop-loss and / or a
     take-profit (`AttachedTriggerParameters`) for what the order fills, and
     `TriggerOrderParameters.attached_triggers` the other half of a pair. The
-    client signs each with a nonce of its own.
+    client signs each with a nonce of its own. If the order is accepted and the
+    answer does not confirm these stops, as from a server that does not know them
+    yet, the create raises `StopsUnconfirmedError`: its `response` has the ID of
+    the accepted order. Read your open orders before you send anything again.
   - `LimitOrderParameters.trigger_px` and `trigger_direction` make the order wait
     until the mark price has risen (`ABOVE`) or fallen (`BELOW`) to that price.
   - `modify_order` can change the `qty` of a stop that has one, and carries
     `trigger_px` for a LIMIT that still waits.
+  - A GTC or GTT stop that fires and rests no longer cancels its pair: the other
+    one stays armed until the first has filled. Follow each `order_id` to its own
+    end. A stop whose risk checks fail is cancelled alone.
+- **Update before these orders are switched on.** The API then sends values that
+  older versions of this SDK do not know, for every order of the wallet, also
+  those placed in the app:
+  - `cancelReason`: `ENTRY_NOT_FILLED` and `ATTACHED_STOP_FIRED`. Versions 3.6.1.0
+    to 3.7.21.2 read them as `UNKNOWN`.
+  - Request errors: `TRIGGER_ALREADY_CROSSED_ERROR` and
+    `TRIGGER_COUNT_EXCEEDED_ERROR`. The same versions read them as `UNKNOWN` over
+    REST; order entry over WebSocket keeps the text in `WsExecOperationError.code`.
+  - `triggerDirection` (`ABOVE`, `BELOW`), `pairId`, `activeQty` and
+    `attachedTriggers` are new fields. The same versions read the order and leave
+    them in `additional_properties`.
 - Custom leverage (RET-299), regenerated from the specs `3.7.21`
   (Reya-Labs/reya-api-specs#135, with #144's leverage of up to two decimal
   places), which include the releases `3.7.17` to `3.7.20`.
